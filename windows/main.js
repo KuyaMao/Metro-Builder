@@ -11,14 +11,16 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 1024, minHeight: 640,
     backgroundColor: '#0f2a30', title: 'Metro Builder', show: false, autoHideMenuBar: true,
-    webPreferences: { backgroundThrottling: false, spellcheck: false, contextIsolation: true }
+    fullscreen: true,
+    webPreferences: { backgroundThrottling: false, spellcheck: false, contextIsolation: true, v8CacheOptions: 'bypassHeatCheck' }
   });
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
-  win.once('ready-to-show', () => { win.maximize(); win.show(); });
-  // F11: full screen on/off
+  // full screen by default (F11 toggles); shown as soon as the first frame is ready
+  win.once('ready-to-show', () => { win.setFullScreen(true); win.show(); });
+  // F11: full screen on/off (leaving full screen keeps the window maximised)
   win.webContents.on('before-input-event', (e, input) => {
-    if (input.type === 'keyDown' && input.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
+    if (input.type === 'keyDown' && input.key === 'F11') { const f = !win.isFullScreen(); win.setFullScreen(f); if (!f) win.maximize(); e.preventDefault(); }
   });
   // links open nothing inside the game window
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
