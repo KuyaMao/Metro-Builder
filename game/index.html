@@ -680,7 +680,7 @@ function buildShore(){shoreDirty=false;if(shoreG){scene.remove(shoreG);shoreG.tr
   // wet sand at the waterline, then the water itself
   const wetM=new THREE.Mesh(cont(cut(F),.36,.0066),new THREE.MeshStandardMaterial({color:0xb7a57c,roughness:.6}));wetM.receiveShadow=true;shoreG.add(wetM);
   const wm=new THREE.Mesh(cont(F,.5,.0072),waterMatW);wm.receiveShadow=true;shoreG.add(wm);scene.add(shoreG);}
-const waterMatW=new THREE.MeshStandardMaterial({color:0x2a6f8f,roughness:.08,metalness:.15,envMapIntensity:.65,transparent:true,opacity:.9,normalMap:waterNorm,normalScale:new THREE.Vector2(.55,.55)});
+const waterMatW=new THREE.MeshStandardMaterial({color:0x1d607c,roughness:.05,metalness:.2,envMapIntensity:.95,transparent:true,opacity:.92,normalMap:waterNorm,normalScale:new THREE.Vector2(.7,.7)});
 // the open sea past the map edge (world-space UVs so the ripples match the water tiles)
 {const W=GROUND_W/2,h=N/2,q=(x0,z0,x1,z1)=>{const g=new THREE.PlaneGeometry(x1-x0,z1-z0).rotateX(-Math.PI/2).translate((x0+x1)/2,.004,(z0+z1)/2),uv=g.attributes.uv,p=g.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,p.getX(i)*.6,-p.getZ(i)*.6);return g;};
   const sea=new THREE.Mesh(mergeG([[q(-W,h,W,W),0xffffff],[q(-W,SEA_W,-h,h),0xffffff],[q(h,SEA_W,W,h),0xffffff]]),waterMatW);sea.receiveShadow=true;scene.add(sea);
@@ -758,9 +758,9 @@ function buildHills(){hillDirty=false;hillT=performance.now();if(!G)return;const
   if(!hillMesh){const g=new THREE.PlaneGeometry(N,N,N,N).rotateX(-Math.PI/2);const uv=g.attributes.uv,p=g.attributes.position;for(let k=0;k<p.count;k++)uv.setXY(k,(p.getX(k)+GI/2)/GI,1-(p.getZ(k)+GI/2)/GI);
     hillMesh=new THREE.Mesh(g,ground.material);hillMesh.receiveShadow=true;hillMesh.castShadow=true;scene.add(hillMesh);}
   // the ground levels itself over a second or two where you build (and rises back where you clear), like CS terraforming
-  const first=!HLC||HLC.length!==W*W||hillMap!==hillMapC;if(first){HLC=HH.slice();hillMapC=hillMap;}hillAnim=true;if(first)hillStep(1e9);hillMesh.visible=any||HLC.some(v=>v>.01);treeDirty=true;}
+  const first=!HLC||HLC.length!==W*W||hillMap!==hillMapC;if(first){HLC=HH.slice();hillMapC=hillMap;}hillAnim=true;hillStep(first?1e9:0);hillMesh.visible=any||HLC.some(v=>v>.01);treeDirty=true;}
 let HLC=null,hillAnim=false,hillMapC='',hillNT=0;
-function hillStep(dt){if(!hillAnim||!hillMesh||!HLC||!HH)return;const W=N+1,a=1-Math.exp(-dt*2.2);let moving=false;for(let k=0;k<HLC.length;k++){const d=HH[k]-HLC[k];if(Math.abs(d)>.002){HLC[k]+=d*a;moving=true;}else HLC[k]=HH[k];}
+function hillStep(dt){if(!hillAnim||!hillMesh||!HLC||!HH)return;const W=N+1,a=1-Math.exp(-dt*2.2);let moving=false;for(let k=0;k<HLC.length;k++){const d=HH[k]-HLC[k];if(d<-.002)HLC[k]=HH[k];else if(d>.002){HLC[k]+=d*a;moving=true;}else HLC[k]=HH[k];} // lowering is instant (nothing you build is ever buried), rising eases in
   const p=hillMesh.geometry.attributes.position;for(let k=0;k<p.count;k++){const i=Math.round(p.getX(k)+N/2),j=Math.round(p.getZ(k)+N/2);p.setY(k,HLC[j*W+i]-.006);}p.needsUpdate=true;
   hillNT-=dt;if(!moving||hillNT<=0){hillMesh.geometry.computeVertexNormals();hillNT=.25;}if(!moving){hillAnim=false;hillMesh.geometry.computeBoundingSphere();}}
 function rebuildTrees(){treeDirty=false;if(!G)return;const cc=new THREE.Color(),nr=new Array(NP*NP).fill(0),np=new Array(NP*NP).fill(0);
@@ -850,6 +850,7 @@ function facadeSet(kind,bg){const K=kind==='brk'?'res':kind,R=bg?1024:512,R0=512
       // glass: sky reflection gradient, a little darker towards the bottom, with a soft diagonal sheen
       const gr=g.createLinearGradient(wx0,wy0,wx0,wy0+wh);gr.addColorStop(0,K==='glass'?'#b9cfdd':'#8fa9bb');gr.addColorStop(.55,K==='glass'?'#7f98aa':'#4d6273');gr.addColorStop(1,K==='glass'?'#5c7282':'#2e3b45');g.fillStyle=gr;g.fillRect(wx0,wy0,ww,wh);
       g.fillStyle='rgba(255,255,255,.16)';g.beginPath();g.moveTo(wx0+ww*.15,wy0);g.lineTo(wx0+ww*.42,wy0);g.lineTo(wx0+ww*.12,wy0+wh);g.lineTo(wx0,wy0+wh);g.lineTo(wx0,wy0+wh*.6);g.closePath();g.fill();
+      if(K==='glass'){g.fillStyle='rgba(40,55,65,.6)';for(const f of[1/3,2/3])g.fillRect(wx0+ww*f-1,wy0,2,wh);g.fillRect(wx0,wy0+wh*.55,ww,1.5);}
       if(K==='res'){ // curtains or blinds in some windows
         if(cl.blind<.35){g.fillStyle=['#e8dcc2','#c9d3dc','#efe7d8'][cl.c%3];g.fillRect(wx0,wy0,ww,wh*(.25+cl.blind));for(let k=wy0;k<wy0+wh*(.25+cl.blind);k+=3){g.fillStyle='rgba(0,0,0,.08)';g.fillRect(wx0,k,ww,1);}}
         else if(cl.blind<.6){g.fillStyle='#d9c7a6';g.fillRect(wx0,wy0,7,wh);g.fillRect(wx0+ww-7,wy0,7,wh);}
@@ -860,7 +861,9 @@ function facadeSet(kind,bg){const K=kind==='brk'?'res':kind,R=bg?1024:512,R0=512
       else{g.fillStyle='#55626b';g.fillRect(wx0-2,wy0-2,ww+4,2);g.fillRect(wx0-2,wy0+wh,ww+4,2);for(let k=wx0+ww/4;k<wx0+ww;k+=ww/4)g.fillRect(k-1,wy0,2,wh);}}
     g.fillStyle=K==='glass'?'#e9eef1':'#ffffff';g.fillRect(0,R0-6,6,6);},bg&&bg.col);
   const lit=mk(g=>{g.fillStyle='#000';g.fillRect(0,0,R0,R0);for(const cl of cells){if(!hasWin(cl))continue;const[wx0,wy0,ww,wh]=win(cl.c*S,cl.r*S),p=K==='glass'?.5:K==='res'?.42:.45;if(cl.lit>p)continue;
-      const warm=cl.tint<.62,gr=g.createLinearGradient(wx0,wy0,wx0,wy0+wh);gr.addColorStop(0,warm?'#ffd28a':'#d8ecff');gr.addColorStop(1,warm?'#ff9f45':'#9cc4ef');g.fillStyle=gr;g.fillRect(wx0,wy0,ww,wh);
+      const warm=cl.tint<.62,gr=g.createLinearGradient(wx0,wy0,wx0,wy0+wh);gr.addColorStop(0,warm?'#ffd28a':'#d8ecff');gr.addColorStop(1,warm?'#ff9f45':'#9cc4ef');g.fillStyle=gr;
+      // glass offices: three panes per bay, each lit or dark on its own, with the mullions dark
+      if(K==='glass'){for(let q=0;q<3;q++)if(((cl.v*7.3+q*3.71)%1)<.55)g.fillRect(wx0+ww*q/3,wy0,ww/3,wh);g.fillStyle='#000';for(const f of[1/3,2/3])g.fillRect(wx0+ww*f-1.5,wy0,3,wh);g.fillRect(wx0,wy0+wh*.55,ww,2);}else g.fillRect(wx0,wy0,ww,wh);
       if(K==='res'&&cl.blind<.35){g.fillStyle='rgba(0,0,0,.45)';g.fillRect(wx0,wy0,ww,wh*(.25+cl.blind));}
       if(K==='res'){g.fillStyle='#000';g.fillRect(wx0+ww/2-1.5,wy0,3,wh);g.fillRect(wx0,wy0+wh*.38,ww,2.5);}}});
   // height: windows recessed, sills and frames proud
@@ -876,8 +879,9 @@ function facadeSet(kind,bg){const K=kind==='brk'?'res':kind,R=bg?1024:512,R0=512
 const WALL={};
 {const cvn=THREE.BufferGeometry.prototype.computeVertexNormals;THREE.BufferGeometry.prototype.computeVertexNormals=function(){cvn.call(this);fixNormals(this);};}
 function fixNormals(g){const n=g&&g.attributes&&g.attributes.normal;if(!n)return g;const a=n.array;for(let i=0;i<a.length;i+=3){const x=a[i],y=a[i+1],z=a[i+2],l=x*x+y*y+z*z;if(!(l>1e-10)){a[i]=0;a[i+1]=1;a[i+2]=0;}}n.needsUpdate=true;return g;}
+// glass facades reflect the sky
 // facade textures are drawn once, when the texture pack is ready (applyPack / ensureFacades), not at start-up
-for(const k of['res','brk','glass','ind']){const m=new THREE.MeshStandardMaterial({vertexColors:true,emissive:0xffffff,emissiveIntensity:0,roughness:1,normalScale:new THREE.Vector2(.9,.9),metalness:k==='glass'?.35:.05});WALL[k]=m;winMats.push(m);}
+for(const k of['res','brk','glass','ind']){const m=new THREE.MeshStandardMaterial({vertexColors:true,emissive:0xffffff,emissiveIntensity:0,roughness:1,normalScale:new THREE.Vector2(.9,.9),metalness:k==='glass'?.45:.05});if(k==='glass'){m.roughness=.55;m.envMapIntensity=1.35;}WALL[k]=m;winMats.push(m);}
 const roofTex=canvasTex(128,128,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);const R=4,rh=h/R;for(let r=0;r<R;r++){const y=r*rh,off=r%2?w/8:0;
     const gr=g.createLinearGradient(0,y,0,y+rh);gr.addColorStop(0,'#c9c9c9');gr.addColorStop(.75,'#fff');gr.addColorStop(1,'#8d8d8d');g.fillStyle=gr;g.fillRect(0,y,w,rh);
     g.fillStyle='rgba(0,0,0,.35)';for(let x=-w/4+off;x<w;x+=w/4)g.fillRect(x,y,2,rh);g.fillStyle='rgba(0,0,0,.45)';g.fillRect(0,y+rh-2,w,2);
@@ -2294,7 +2298,7 @@ function rebuildChunk(ci){
   C.meshes=partsMeshes(out,scene);
 }
 function disposeGroup(g){g.traverse(m=>{if(m.geometry&&m.geometry!==boxGeo&&m.geometry!==cylGeo&&m.geometry!==roofGeo&&m.geometry!==tileGeo)m.geometry.dispose();});}
-function flushChunks(max){let n=0;if(hillDirty&&G&&performance.now()-hillT>1200)buildHills();if(G&&distLabelsDirty)distLabels();if(G&&G._elD)elevProfile();if(outDirty&&G)buildOutside();if(shoreDirty&&G&&shoreG)buildShore();if(holesDirty&&G&&!chunks.some(c=>c.dirty))gsHoles();if(chunks.some(c=>c.dirty))refreshTaps();// nearest the camera first, so the view fills in at once and the far land follows
+function flushChunks(max){let n=0;if(hillDirty&&G&&performance.now()-hillT>250)buildHills();if(G&&distLabelsDirty)distLabels();if(G&&G._elD)elevProfile();if(outDirty&&G)buildOutside();if(shoreDirty&&G&&shoreG)buildShore();if(holesDirty&&G&&!chunks.some(c=>c.dirty))gsHoles();if(chunks.some(c=>c.dirty))refreshTaps();// nearest the camera first, so the view fills in at once and the far land follows
   const dl=[];for(let i=0;i<chunks.length;i++)if(chunks[i].dirty)dl.push(i);if(!dl.length)return;
   if(dl.length>max){const ct=cam.tx+N/2-.5,cz=cam.tz+N/2-.5,d=i=>{const x=(i%NC+.5)*CH-ct,z=(Math.floor(i/NC)+.5)*CH-cz;return x*x+z*z;};dl.sort((a,b)=>d(a)-d(b));}
   for(let k=0;k<dl.length&&n<max;k++){rebuildChunk(dl[k]);n++;}}
@@ -2334,7 +2338,14 @@ const LVX={hotel:1,gasplant:1,radiomast:1,telecom:1,cemetery:1,prison:1,college:
 function servParts(b){
   const P={res:[],brk:[],glass:[],ind:[],det:[],lit:[],gl:[],water:[]},S=b.size||1,H=S/2,[LW,LD]=ldims(b),HW=LW/2,HD=LD/2;
   const LV=Math.min(3,b.lv||1),PV=(x,y,z,w,d,n=3)=>{for(let i=0;i<n;i++)GL(new THREE.BoxGeometry(w,.006,d/n*.8).rotateX(-.3).translate(x,y+.025,z-d/2+(i+.5)*d/n),0x1f3f73);for(let i=0;i<n;i++)D(RB(w,.02,.01,x,y,z-d/2+(i+.5)*d/n+d/n*.25),0x8a9097);},D=(g,c)=>P.det.push([g,c]),L=(g,c)=>P.lit.push([g,c]),GL=(g,c)=>P.gl.push([g,c]),WT=g=>P.water.push([g,0xffffff]);
-  const W=(k,w,h,d,x,y,z,c)=>P[k].push([wallBox(w,h,d,x,y,z,k),c]);
+  // every wall block gets a stone plinth at the foot and a parapet with a coping at the top (the trims real buildings have),
+  // and big flat roofs get a membrane, a roof hatch and air-handling units
+  const W=(k,w,h,d,x,y,z,c)=>{P[k].push([wallBox(w,h,d,x,y,z,k),c]);if(!BEVEL||w<.12||d<.12||h<.06)return;const top=y+h,pc=0xd8d3c8,t=.016;
+    P.det.push([RB(w+.012,.018,d+.012,x,y,z),0x8f8a80]);
+    for(const[ww,dd,xx,zz]of[[w+.01,t,x,z-d/2+t/2],[w+.01,t,x,z+d/2-t/2],[t,d-2*t,x-w/2+t/2,z],[t,d-2*t,x+w/2-t/2,z]])P.det.push([RB(ww,.03,dd,xx,top,zz),pc]);
+    if(w*d>.09&&k!=='glass'){P.det.push([RB(w-.03,.004,d-.03,x,top,z),0x8b8d8f]);const hs=Math.abs(Math.round((x*31+z*17+w*7)*100))%3;
+      P.det.push([RB(Math.min(.12,w*.3),.045,Math.min(.08,d*.3),x-w*.22,top,z-d*.18),0xb9bdc1]);P.det.push([new THREE.CylinderGeometry(.022,.022,.012,14).translate(x-w*.22,top+.051,z-d*.18),0x6f757b]);
+      if(hs)P.det.push([RB(.05,.03,.05,x+w*.25,top,z+d*.2),0xa7abaf]);if(hs===2)P.det.push([new THREE.CylinderGeometry(.008,.008,.08,8).translate(x+w*.3,top+.04,z-d*.25),0x9aa0a6]);}};
   const CY=(r1,r2,h,x,y,z,seg=12)=>new THREE.CylinderGeometry(r1,r2,h,seg).translate(x,y+h/2,z);
   const seg=(x1,z1,x2,z2,w,y,col,h=.004)=>{const l=Math.hypot(x2-x1,z2-z1);D(new THREE.BoxGeometry(w,h,l+w*.6).rotateY(Math.atan2(x2-x1,z2-z1)).translate((x1+x2)/2,y+h/2,(z1+z2)/2),col);};
   const ring=(rx,rz,w,col,n=28,cx=0,cz=0,y=.012)=>{for(let i=0;i<n;i++){const a=i/n*Math.PI*2,b2=(i+1)/n*Math.PI*2;seg(cx+Math.cos(a)*rx,cz+Math.sin(a)*rz,cx+Math.cos(b2)*rx,cz+Math.sin(b2)*rz,w,y,col);}};
@@ -6968,7 +6979,7 @@ function postResize(){if(!POST.on)return;postInit();composer.setPixelRatio(rende
 let aoR=-1;
 function renderFrame(nightF){if(!POST.on||!composer){renderer.setRenderTarget(null);renderer.render(scene,camera);return;}
   gtaoP.enabled=POST.ao;if(POST.ao){const r=clamp(cam.dist*.035,.06,1.6);if(Math.abs(r-aoR)>aoR*.08){aoR=r;gtaoP.updateGtaoMaterial({radius:r,distanceExponent:1,thickness:r*.8,scale:1,samples:12,distanceFallOff:1});}}
-  bloomP.enabled=POST.bloom;bloomP.strength=.12+nightF*.55;bloomP.threshold=nightF>.5?.75:.95;
+  bloomP.enabled=POST.bloom;bloomP.strength=.1+nightF*.32;bloomP.threshold=nightF>.5?.82:.95;bloomP.radius=.35;
   const gu=gradeP.uniforms;gu.night.value=nightF;gu.dof.value=POST.dof?clamp((cam.dist-3)/26,0,1)*3.2*(gu.res.value.y/1080):0;
   composer.render();}
 // graphics quality: ultra (PC look), high, low
@@ -7049,7 +7060,8 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
   skyU.sunCol.value.setRGB(1,.6+.3*dayF,.35+.5*dayF);sun.color.setRGB(1,.82+.16*dayF,.66+.3*dayF);hemi.color.setRGB(.62+.25*dayF,.72+.22*dayF,.95);
   waterNorm.offset.x=(now*.00002)%1;waterNorm.offset.y=(now*.000013)%1;
   scene.fog.near=Math.max(50,cam.dist*1.25)*(1-wetF*.45);scene.fog.far=Math.max(130,cam.dist*3)*(1-wetF*.35);{const cf=scene.fog.far+40,cn=clamp(cam.dist*.05,.05,30);if(Math.abs(camera.far-cf)>5||Math.abs(camera.near-cn)>cn*.2){camera.far=cf;camera.near=cn;camera.updateProjectionMatrix();}}{const hs=clamp(cam.dist*1.3,7,32);if(Math.abs(sun.shadow.camera.right-hs)>.5){Object.assign(sun.shadow.camera,{left:-hs,right:hs,top:hs,bottom:-hs});sun.shadow.camera.updateProjectionMatrix();}}
-  const nightI=clamp(1-dayF*1.4,0,1)*1.3;NIGHT_I=nightI;for(const m of winMats)m.emissiveIntensity=nightI;updateLights(dt,dayF,.12+dayF*.9);
+  // lit windows glow warm and soft at night (not white boxes): lower intensity, a warm tint
+  const nightI=clamp(1-dayF*1.4,0,1)*.78;NIGHT_I=nightI;for(const m of winMats){m.emissiveIntensity=nightI;if(m.emissive&&m._warm!==1){m.emissive.setHex(0xffd49a);m._warm=1;}}updateLights(dt,dayF,.12+dayF*.9);
   for(const r of rotors)if(r.parent&&r.parent.parent)r.rotation.z-=dt*r.userData.sp;
   if(G&&follow&&follow.trail){if(!trains.includes(follow)||!follow.trail.length){follow=null;camChip();}else{const tr=follow.trail,h=tr[tr.length-1],h0=tr[Math.max(0,tr.length-5)];cam.tx+=(h.x-cam.tx)*.3;cam.tz+=(h.z-cam.tz)*.3;if(Math.hypot(h.x-h0.x,h.z-h0.z)>.01)rideCam(Math.atan2(h.x-h0.x,h.z-h0.z));}}
   spkUpdate(dt);hillStep(Math.min(dt,.1));keyCam(dt);cam.yaw+=(cam.yawT-cam.yaw)*(1-Math.exp(-dt*4.5));Snd.update(dt,{dist:cam.dist,cars:G?Math.min(CARS,Math.floor(10+stats.pop/22)):12,day:dayF});
