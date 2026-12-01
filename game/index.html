@@ -125,6 +125,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 #menu button small{display:block;font-size:13px;font-weight:500;color:var(--mute)}
 #menu button.on small{color:#13201f}
 #menu.hide{display:none}
+/* colourful toolbar icons: each button has its own colour (soft tints, easy on the eyes) */
+#cats .ib svg,#top .ib svg{transition:transform .15s}#cats .ib:hover svg,#top .ib:hover svg{transform:translateY(-1px)}
+#cats [data-c=build] svg{color:#ffd23f}#cats [data-c=demolish] svg{color:#ff8a7a}#cats [data-c=land] svg{color:#8fe388}#cats [data-c=map] svg{color:#7fc8ff}#cats [data-c=tax] svg{color:#ffbe6b}
+#bCam svg{color:#80deea}#bFeed svg{color:#c5a8ff}#bRadio svg{color:#ffab91}#bHome svg{color:#a5d6a7}#bMenu svg{color:#e0d6c3}
+#cats .ib svg path,#cats .ib svg rect,#cats .ib svg circle,#top .ib svg path,#top .ib svg rect,#top .ib svg circle{fill:color-mix(in srgb,currentColor 16%,transparent)}
+#cats .ib.on{background:color-mix(in srgb,#ffd23f 18%,transparent)}
+#menu .mcard{scrollbar-width:none;max-height:none!important;overflow:visible!important}#menu .mcard::-webkit-scrollbar{display:none}#menu{overflow:hidden}
+#menu .mcard.scnmode>button,#menu .mcard.scnmode .mlab,#menu .mcard.scnmode .mopts,#menu .mcard.scnmode .mboot{display:none!important}#scnList{grid-column:1/-1}#scnList .back{background:transparent;border:1px solid rgba(255,255,255,.2)}
 #scnList{display:flex;flex-direction:column;gap:6px;margin:4px 0 8px 14px}#scnList button{padding:9px 14px;font-size:15px}
 #camchip{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:12;display:none;gap:6px;align-items:center;padding:6px 8px 6px 14px;border-radius:16px;background:rgba(16,32,38,.88);backdrop-filter:blur(8px);font-size:13px}#camchip.on{display:flex}#camchip button{padding:5px 11px;border-radius:11px;font:700 12.5px Nunito,sans-serif}#camchip button.on{background:#ffd23f;color:#15262d}
 body.photo #top,body.photo #bot,body.photo #sub,body.photo #cats,body.photo #goal,body.photo #legend,body.photo #ltags,body.photo #camchip,body.photo #stpop,body.photo #tip{display:none!important}
@@ -261,6 +269,9 @@ button:active:not(:disabled){transform:scale(.95)}
 <script>
 /* boot: the menu and its animated skyline start before the game engine loads, so the window is alive at once */
 document.getElementById('menu').classList.add('booting');
+// the menu card always fits the window: on short screens (or with Windows display scaling) it scales down instead of scrolling
+window.fitMenu=()=>{const c=document.querySelector('#menu .mcard');if(!c)return;c.style.zoom=1;const avail=innerHeight-24,need=c.offsetHeight;c.style.zoom=need>avail?Math.max(.5,avail/need).toFixed(3):1;};
+addEventListener('resize',()=>fitMenu());requestAnimationFrame(()=>fitMenu());
 try{const d=localStorage.getItem('metrob');if(d){const j=JSON.parse(d),M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];document.getElementById('mCont').style.display='block';document.getElementById('mContInfo').textContent=(j.mode==='sandbox'?'Sandbox':'Career')+' · '+M[Math.floor(j.day/30)%12]+' Y'+(1+Math.floor(j.day/360));}}catch(e){}
 /* ---------- main menu: animated city skyline ---------- */
 (()=>{const $=id=>document.getElementById(id),c=$('mbg'),g=c.getContext('2d');let W=0,H=0,layers=[],cars=[],t0=performance.now(),raf=0,stars=[],clouds=[],train=null,plane=null;
@@ -3911,8 +3922,8 @@ function scnLine(){const S=SCN[G.scn.id],left=Math.max(0,Math.ceil((G.scn.d0+S.y
 function scnDay(){if(!G.scn||G.scn.done||G.scn.fail)return;const S=SCN[G.scn.id];if(!S)return;if(S.ok()){G.scn.done=true;toast('🏆 Scenario complete: '+S.n+'!',6000);Snd.play&&Snd.play('milestone');feedPost('We did it! '+S.n+' 🎉 Proud of this city.','pos');try{localStorage.setItem('metrob_scn_'+G.scn.id,'1');}catch(e){}}
   else if(G.day>G.scn.d0+S.yrs*360){G.scn.fail=true;toast('Scenario time is up: '+S.n+'. You can keep building this city.',6000);}}
 function startScn(id){const S=SCN[id];if(!S)return;const mt=MAPT;if(MAPS[S.map])MAPT=S.map;start('career');MAPT=mt;G.money=S.money;G.scn={id,d0:G.day};toast('Scenario: '+S.n+' · '+S.d,6000);}
-function openScn(){const el=$('scnList');if(el){el.remove();return;}const d=document.createElement('div');d.id='scnList';d.innerHTML=Object.entries(SCN).map(([k,S])=>{let won=false;try{won=localStorage.getItem('metrob_scn_'+k)==='1';}catch(e){}return`<button data-scn="${k}">${won?'🏆 ':''}${S.n}<small>${S.d} · start ${fmt(S.money)}</small></button>`;}).join('');
-  $('mScn').after(d);d.querySelectorAll('[data-scn]').forEach(b=>b.onclick=()=>{d.remove();startScn(b.dataset.scn);});}
+function openScn(){const card=document.querySelector('#menu .mcard'),el=$('scnList');if(el){el.remove();card.classList.remove('scnmode');fitMenu();return;}const d=document.createElement('div');d.id='scnList';card.classList.add('scnmode');d.innerHTML='<div class="mlab" style="display:block!important">Scenarios</div>'+Object.entries(SCN).map(([k,S])=>{let won=false;try{won=localStorage.getItem('metrob_scn_'+k)==='1';}catch(e){}return`<button data-scn="${k}">${won?'🏆 ':''}${S.n}<small>${S.d} · start ${fmt(S.money)}</small></button>`;}).join('')+'<button class="back" id="scnBack">← Back</button>';
+  $('mScn').after(d);$('scnBack').onclick=()=>openScn();fitMenu();d.querySelectorAll('[data-scn]').forEach(b=>b.onclick=()=>{d.remove();card.classList.remove('scnmode');startScn(b.dataset.scn);});}
 /* ---------- parked cars along the kerbs of quiet streets (unless the No street parking policy is on) ---------- */
 // parked cars use the real car models: the paint takes each car's colour, glass and tyres keep theirs
 const spkP=(()=>{const v=VTYPES.find(x=>x.id==='sedan'),P=v&&v.P;if(!P||!P.paint)return null;const paint=[],rest=[];for(const k in P)for(const[g,c]of P[k])(k==='paint'?paint:rest).push([g.clone(),k==='paint'?0xffffff:c]);return{paint:mergeG(paint,true),rest:mergeG(rest,true)};})();
@@ -4903,9 +4914,20 @@ function fleetOK(b){return !FLEET[b.kind]||(b.fleet||0)>0;}
 const CONN_HINT={bus:'Needs a road next to it.',metro:'Build a Metro line that touches the station.',train:'Build Rail track that touches the station.',airport:'Build a straight Runway (5+ tiles) that touches the airport.'};
 
 /* ---------- trains and metro ---------- */
-function carGeo(len,w,h,body,stripe,metro){return{body:mergeG([[new THREE.BoxGeometry(w,h,len).translate(0,.03+h/2,0),0xffffff],[new THREE.CylinderGeometry(w/2,w/2,len,10,1,false,-Math.PI/2,Math.PI).rotateX(Math.PI/2).rotateZ(0).scale(1,.35,1).translate(0,.03+h,0),0xffffff]]),
-  det:mergeG([[new THREE.BoxGeometry(w+.004,h*.32,len*.9).translate(0,.03+h*.62,0),0x1d2a35],[new THREE.BoxGeometry(w+.003,.012,len).translate(0,.03+h*.3,0),stripe],
-    ...[-1,1].map(s=>[new THREE.BoxGeometry(w*.8,.03,.12).translate(0,.018,s*len*.32),0x2a2a2a]),...[-1,1].map(s=>[new THREE.BoxGeometry(w+.005,h*.55,.05).translate(0,.03+h*.45,s*len*.12),0x3a4650])],true)};}
+// rail vehicles: a rounded body (curved roof edges, rounded ends) with a window band, doors, stripes, a skirt, bogies with
+// wheels, roof air-conditioning, a pantograph on trains and trams, and a rubber gangway at each end
+function carGeo(len,w,h,body,stripe,metro){const hw=w/2-.006,r=w*.3,y0=.032,y1=y0+h,S=new THREE.Shape();
+  S.moveTo(-hw,y0+.008);S.lineTo(-hw,y1-r);S.quadraticCurveTo(-hw,y1,-hw+r,y1);S.lineTo(hw-r,y1);S.quadraticCurveTo(hw,y1,hw,y1-r);S.lineTo(hw,y0+.008);S.quadraticCurveTo(hw,y0,hw-.008,y0);S.lineTo(-hw+.008,y0);S.quadraticCurveTo(-hw,y0,-hw,y0+.008);
+  const bev=Math.min(.04,len*.06),bg=new THREE.ExtrudeGeometry(S,{depth:len-2*bev,bevelEnabled:true,bevelThickness:bev,bevelSize:.006,bevelSegments:4,curveSegments:6}).translate(0,0,-(len-2*bev)/2);
+  const D=[],X=w/2+.002,B=(a,b,c,x,y,z,col)=>D.push([new THREE.BoxGeometry(a,b,c).translate(x,y,z),col]);
+  for(const sd of[-1,1]){B(.004,h*.34,len*.84,sd*X,y0+h*.62,0,0x1b2732);for(let k=-3;k<=3;k++)B(.005,h*.34,.006,sd*(X+.001),y0+h*.62,k*len*.12,0x55606a);
+    B(.004,.009,len*.92,sd*X,y0+h*.32,0,stripe);B(.004,.004,len*.88,sd*X,y0+h*.84,0,stripe);
+    for(const dz of[-.22,.22]){B(.005,h*.66,.055,sd*(X+.001),y0+h*.36,dz*len,0x3c4852);B(.006,h*.22,.03,sd*(X+.002),y0+h*.56,dz*len,0x1b2732);}}
+  B(w*.86,.022,len*.78,0,y0-.004,0,0x2b2f33);
+  for(const sd of[-1,1]){const bz=sd*len*.34;B(w*.8,.02,.14,0,.016,bz,0x202326);for(const wz of[-.04,.04])for(const wxs of[-1,1])D.push([new THREE.CylinderGeometry(.016,.016,.01,12).rotateZ(Math.PI/2).translate(wxs*w*.36,.016,bz+wz),0x161616]);
+    B(w*.55,h*.72,.022,0,y0+h*.4,sd*(len/2+.004),0x262a2e);B(w*.5,.016,len*.16,0,y1+.004,sd*len*.2,0xbcc3c9);B(w*.3,.008,len*.1,0,y1+.016,sd*len*.2,0x9aa2a9);}
+  if(!metro){const pz=len*.06;for(const s2 of[-1,1])D.push([new THREE.BoxGeometry(.004,.004,.07).rotateX(s2*.7).translate(0,y1+.03,pz+s2*.02),0x3a3f44]);B(w*.62,.004,.008,0,y1+.054,pz,0x3a3f44);B(w*.3,.01,.05,0,y1+.006,pz,0x5a6168);}
+  return{body:mergeG([[bg,0xffffff]]),det:mergeG(D,true)};}
 // true size: 23 m mainline coaches and 19 m metro cars, 3 m wide
 const TG={rail:carGeo(.92,.12,.13,0,0xd32f2f),metro:carGeo(.76,.118,.12,0,0x1e88e5,true),tram:carGeo(.5,.085,.1,0,0xfdd835)};
 const TMAX={rail:6,metro:6,tram:8},TCARS={rail:4,metro:3,tram:2},TSP={rail:1.5,metro:1.2,tram:.75},TGAP={rail:.94,metro:.78,tram:.52};
@@ -4925,7 +4947,11 @@ function spawnTrain(k){const L=pickTrainLine(k);let cand=netCache[k].filter(t=>s
   const tr={k,a,prev:a,b:nb.length?nb[Math.floor(Math.random()*nb.length)]:a,p:.5,cur:0,trail:[],stopT:2,lastSt:key(a),col:new THREE.Color(L?L.col:TCOL[k][trains.filter(q=>q.k===k).length%TCOL[k].length]).convertSRGBToLinear(),blockT:0};
   if(L){tr.line={id:L.id,tiles:L.tiles,set:new Set(L.tiles.map(key)),i:Math.min(1,L.tiles.length-1),dir:1};const nx=netNext(a,tr.line.tiles[tr.line.i],k,null);tr.b=nx||a;}
   for(const o of trains)if(o.k===k&&o.trail.length&&Math.hypot(o.trail[o.trail.length-1].x-wx(a.x),o.trail[o.trail.length-1].z-wx(a.z))<1.6)return null;trains.push(tr);return tr;}
-function reverseTrain(tr){const tail=tr.trail[0];if(!tail)return;tr.trail.reverse();tr.a=tail.a;tr.prev=tail.b;tr.b=tail.prev===tail.a?tail.b:tail.prev;tr.p=1-tail.p;if(tr.b===tr.prev&&tr.b!==tr.a){}tr.cur=0;tr.blockT=0;}
+function reverseTrain(tr){const tail=tr.trail[0];if(!tail)return;
+  // double track: turning back moves the train onto the other track, so shift its whole trail across (otherwise one coach
+  // would be drawn sideways across both tracks for a moment)
+  if(tr.k==='rail'||tr.k==='metro'){const T2=tr.trail,n=T2.length;if(n>1){const sh=T2.map((q,i)=>{const a=T2[Math.max(0,i-1)],b=T2[Math.min(n-1,i+1)],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;return[-2*RTO*(-dz/l),-2*RTO*(dx/l)];});T2.forEach((q,i)=>{q.x+=sh[i][0];q.z+=sh[i][1];});}}
+  tr.trail.reverse();tr.a=tail.a;tr.prev=tail.b;tr.b=tail.prev===tail.a?tail.b:tail.prev;tr.p=1-tail.p;if(tr.b===tr.prev&&tr.b!==tr.a){}tr.cur=0;tr.blockT=0;}
 const _tm=new THREE.Object3D();
 /* ---------- transit lines (CS2-style): bus lines start at a terminal and call at the bus stops you pick; metro and train lines run between the stations you pick ---------- */
 const LINE_COLS=['#e53935','#1e88e5','#43a047','#fb8c00','#8e24aa','#00acc1','#fdd835','#6d4c41','#ec407a','#3949ab'];
@@ -6939,6 +6965,7 @@ function showMenu(){
   $('menu').classList.remove('hide');if(window.menuBg)menuBg();
   let has=false;try{const d=localStorage.getItem('metrob');if(d){const j=JSON.parse(d);has=true;$('mContInfo').textContent=(j.mode==='sandbox'?'Sandbox':'Career')+' · '+MONTHS[Math.floor(j.day/30)%12]+' Y'+(1+Math.floor(j.day/360));}}catch(e){}
   $('mCont').style.display=has?'block':'none';
+  requestAnimationFrame(()=>window.fitMenu&&fitMenu());
 }
 function start(mode){ensureFacades();if(mode)newGame(mode);else{if(!load())newGame('sandbox');else{const had=G.extRail;addOutsideRail();if(!had&&G.extRail)setTimeout(()=>toast('An intercity railway now crosses the map north of the city: build a train station next to it',5000),1500);}}$('menu').classList.add('hide');cat='view';tool='view';renderCats();buildWorld();cam.tx=0;cam.tz=0;
   ovI=0;updateOverlay();endTutSilently();
@@ -7069,7 +7096,7 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
 }
 // (no hidden backdrop city: the menu draws its own 2D skyline, and the world is built when a game starts)
 G=null;
-showMenu();$('menu').classList.remove('booting');renderCats&&0;
+showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
 window.MB={VT:VTYPES,GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
