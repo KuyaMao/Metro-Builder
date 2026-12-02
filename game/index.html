@@ -751,25 +751,42 @@ function buildShore(){shoreDirty=false;if(shoreG){scene.remove(shoreG);shoreG.tr
       if(n===0){F[j*nx+i]=0;continue;}if(n===cell){F[j*nx+i]=1;continue;}const[L,sk]=K[fz*Rs+fx];let sw=0;for(let q=0;q<L.length;q+=3)sw+=L[q+2]*W(tx+L[q],tz+L[q+1]);F[j*nx+i]=sw/sk;}}return F;};
   const F=field(1.9),FS=field(3.2);
   // keep occupied land dry and bridged water wet (a hair inside the tile so neighbours still blend)
-  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const px=x0+i/Rs,pz=z0+j/Rs;const near=[];for(const ex of[-.01,.01])for(const ez of[-.01,.01])near.push(T(Math.floor(px+ex),Math.floor(pz+ez)));
-    if(near.some(occ))F[j*nx+i]=Math.min(F[j*nx+i],.4);if(near.some(wet))F[j*nx+i]=Math.max(F[j*nx+i],.6);}
+  // only the shore band can change (all-land and all-water samples have no occupied or bridged tile next to them)
+  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const k=j*nx+i,f=F[k];if(f===0||f===1)continue;const px=x0+i/Rs,pz=z0+j/Rs,ax=Math.floor(px-.01),bx=Math.floor(px+.01),az=Math.floor(pz-.01),bz=Math.floor(pz+.01);
+    const t1=T(ax,az),t2=bx!==ax?T(bx,az):t1,t3=bz!==az?T(ax,bz):t1,t4=bx!==ax&&bz!==az?T(bx,bz):bx!==ax?t2:t3;
+    if(occ(t1)||occ(t2)||occ(t3)||occ(t4))F[k]=Math.min(F[k],.4);if(wet(t1)||wet(t2)||wet(t3)||wet(t4))F[k]=Math.max(F[k],.6);}
   const P=(i,j)=>[x0+i/Rs-N/2,z0+j/Rs-N/2];
   // marching squares: triangles covering field >= lv
-  const cont=(Fd,lv,y)=>{const pos=[],v=(i,j)=>Fd[j*nx+i],ip=(a,b,va,vb)=>{const t=(lv-va)/(vb-va);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];};
-    for(let j=0;j<nz-1;j++)for(let i=0;i<nx-1;i++){const c=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]],vv=c.map(([a,b])=>v(a,b)),pp=c.map(([a,b])=>P(a,b)),poly=[];
-      for(let k=0;k<4;k++){const k2=(k+1)%4;if(vv[k]>=lv)poly.push(pp[k]);if((vv[k]>=lv)!==(vv[k2]>=lv))poly.push(ip(pp[k],pp[k2],vv[k],vv[k2]));}
-      for(let k=1;k+1<poly.length;k++){const a=poly[0],b=poly[k],d=poly[k+1];pos.push(a[0],y,a[1],d[0],y,d[1],b[0],y,b[1]);}}
+  // marching squares, fast: cells wholly inside are merged into one quad per run along the row, cells wholly outside are skipped,
+  // and (under) the layers below the water skip the open water, which the water surface covers anyway
+  const cont=(Fd,lv,y,hi)=>{const pos=[],ox=x0-N/2,oz=z0-N/2,q=1/Rs;let A=[],B=[];
+    const quad=(xa,xb,za,zb)=>pos.push(xa,y,za,xb,y,zb,xb,y,za,xa,y,za,xa,y,zb,xb,y,zb);
+    // clip a polygon (x,z,field,water) to field>=lv, then (hi) to water<=hi: the edge follows the smooth contour, never the grid
+    const clip=(P,O,idx,th,keepAbove)=>{O.length=0;const n=P.length/4;for(let m=0;m<n;m++){const a=m*4,b=((m+1)%n)*4,va=P[a+idx],vb=P[b+idx],ia=keepAbove?va>=th:va<=th,ib=keepAbove?vb>=th:vb<=th;
+      if(ia)O.push(P[a],P[a+1],P[a+2],P[a+3]);if(ia!==ib){const t=(th-va)/(vb-va);O.push(P[a]+(P[b]-P[a])*t,P[a+1]+(P[b+1]-P[a+1])*t,P[a+2]+(P[b+2]-P[a+2])*t,P[a+3]+(P[b+3]-P[a+3])*t);}}return O;};
+    for(let j=0;j<nz-1;j++){let run=-1;const za=oz+j*q,zb=za+q;
+      for(let i=0;i<nx-1;i++){const k0=j*nx+i,k1=k0+1,k3=k0+nx,k2=k3+1,a=Fd[k0],b=Fd[k1],c=Fd[k2],d=Fd[k3];
+        const inA=a>=lv&&b>=lv&&c>=lv&&d>=lv,outA=a<lv&&b<lv&&c<lv&&d<lv;
+        const inH=!hi||(F[k0]<=hi&&F[k1]<=hi&&F[k2]<=hi&&F[k3]<=hi),outH=hi&&F[k0]>hi&&F[k1]>hi&&F[k2]>hi&&F[k3]>hi;
+        if(inA&&inH){if(run<0)run=i;continue;}
+        if(run>=0){quad(ox+run*q,ox+i*q,za,zb);run=-1;}
+        if(outA||outH)continue;
+        const X=ox+i*q;A.length=0;A.push(X,za,a,F[k0],X+q,za,b,F[k1],X+q,zb,c,F[k2],X,zb,d,F[k3]);
+        let P=clip(A,B,2,lv,true);if(hi){const t=A;A=B;B=t;P=clip(A,B,3,hi,false);}
+        for(let m=1;m+1<P.length/4;m++)pos.push(P[0],y,P[1],P[(m+1)*4],y,P[(m+1)*4+1],P[m*4],y,P[m*4+1]);}
+      if(run>=0)quad(ox+run*q,ox+(nx-1)*q,za,zb);}
     const g=new THREE.BufferGeometry(),pa=new Float32Array(pos);
     // every triangle facing up
-    for(let k=0;k<pa.length;k+=9){const ux=pa[k+3]-pa[k],uz=pa[k+5]-pa[k+2],vx=pa[k+6]-pa[k],vz=pa[k+8]-pa[k+2];if(uz*vx-ux*vz<0)for(let q=0;q<3;q++){const tt=pa[k+3+q];pa[k+3+q]=pa[k+6+q];pa[k+6+q]=tt;}}
-    g.setAttribute('position',new THREE.BufferAttribute(pa,3));const uv=new Float32Array(pa.length/3*2);for(let k=0,m=0;k<pa.length;k+=3,m+=2){uv[m]=pa[k]*.6;uv[m+1]=-pa[k+2]*.6;}g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.computeVertexNormals();return g;};
-  shoreG=new THREE.Group();const cut=(A)=>A.map((v,k)=>{const q=clamp((F[k]-.62)/.3,0,1);return v*(1-q*q*(3-2*q));});
+    for(let k=0;k<pa.length;k+=9){const ux=pa[k+3]-pa[k],uz=pa[k+5]-pa[k+2],vx=pa[k+6]-pa[k],vz=pa[k+8]-pa[k+2];if(uz*vx-ux*vz<0)for(let r=0;r<3;r++){const tt=pa[k+3+r];pa[k+3+r]=pa[k+6+r];pa[k+6+r]=tt;}}
+    g.setAttribute('position',new THREE.BufferAttribute(pa,3));const uv=new Float32Array(pa.length/3*2);for(let k=0,m=0;k<pa.length;k+=3,m+=2){uv[m]=pa[k]*.6;uv[m+1]=-pa[k+2]*.6;}g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    const nr=new Float32Array(pa.length);for(let k=1;k<nr.length;k+=3)nr[k]=1;g.setAttribute('normal',new THREE.BufferAttribute(nr,3));return g;};
+  shoreG=new THREE.Group();const cut=(A)=>{const o=new Float32Array(A.length);for(let k=0;k<A.length;k++){const f=F[k];if(f<=.62){o[k]=A[k];continue;}const q=f>=.92?1:(f-.62)/.3;o[k]=A[k]*(1-q*q*(3-2*q));}return o;},cF=cut(F),cFS=cut(FS);
   const sUV=g=>{g.attributes.uv.array.forEach((v,k,a)=>a[k]=v/.6*1.2);return g;};
-  const edge=new THREE.Mesh(sUV(cont(cut(FS),.07,.0058)),sandEdgeMat);edge.receiveShadow=true;edge.renderOrder=1;shoreG.add(edge);
-  const sand=new THREE.Mesh(sUV(cont(cut(FS),.16,.0062)),sandMat);sand.receiveShadow=true;shoreG.add(sand);
+  const edge=new THREE.Mesh(sUV(cont(cFS,.07,.0058,.56)),sandEdgeMat);edge.receiveShadow=true;edge.renderOrder=1;shoreG.add(edge);
+  const sand=new THREE.Mesh(sUV(cont(cFS,.16,.0062,.56)),sandMat);sand.receiveShadow=true;shoreG.add(sand);
   // wet sand at the waterline, a thin line of foam, then the water itself
-  for(const[lv,y]of[[.25,.0063],[.29,.00635],[.33,.0064],[.37,.00645],[.41,.0065],[.45,.00655]]){const wetM=new THREE.Mesh(sUV(cont(cut(F),lv,y)),wetSandMat);wetM.receiveShadow=true;wetM.renderOrder=1;shoreG.add(wetM);}   // three see-through layers: the sand darkens gradually towards the water
-  const foam=new THREE.Mesh(cont(F,.49,.0069),foamMat);foam.renderOrder=2;shoreG.add(foam);
+  for(const[lv,y]of[[.25,.0063],[.29,.00635],[.33,.0064],[.37,.00645],[.41,.0065],[.45,.00655]]){const wetM=new THREE.Mesh(sUV(cont(cF,lv,y,.56)),wetSandMat);wetM.receiveShadow=true;wetM.renderOrder=1;shoreG.add(wetM);}   // three see-through layers: the sand darkens gradually towards the water
+  const foam=new THREE.Mesh(cont(F,.49,.0069,.53),foamMat);foam.renderOrder=2;shoreG.add(foam);
   const wm=new THREE.Mesh(cont(F,.5,.0072),waterMatW);wm.receiveShadow=true;shoreG.add(wm);scene.add(shoreG);}
 const waterMatW=new THREE.MeshStandardMaterial({color:0x1d607c,roughness:.05,metalness:.2,envMapIntensity:.95,transparent:true,opacity:.92,normalMap:waterNorm,normalScale:new THREE.Vector2(.7,.7)});
 // the open sea past the map edge (world-space UVs so the ripples match the water tiles)
@@ -4204,7 +4221,7 @@ const SCN={
 function scnLine(){const S=SCN[G.scn.id],left=Math.max(0,Math.ceil((G.scn.d0+S.yrs*360-G.day)/30));return G.scn.done?`🏆 <b>${S.n}</b> complete!`:G.scn.fail?`<b>${S.n}</b>: time is up (keep building!)`:`🎯 <b>${S.n}</b>: ${S.d} · ${Math.min(99,Math.round(S.p()*100))}% · ${left} months left`;}
 function scnDay(){if(!G.scn||G.scn.done||G.scn.fail)return;const S=SCN[G.scn.id];if(!S)return;if(S.ok()){G.scn.done=true;toast('🏆 Scenario complete: '+S.n+'!',6000);Snd.play&&Snd.play('milestone');feedPost('We did it! '+S.n+' 🎉 Proud of this city.','pos');try{localStorage.setItem('metrob_scn_'+G.scn.id,'1');}catch(e){}}
   else if(G.day>G.scn.d0+S.yrs*360){G.scn.fail=true;toast('Scenario time is up: '+S.n+'. You can keep building this city.',6000);}}
-function startScn(id){const S=SCN[id];if(!S)return;const mt=MAPT;if(MAPS[S.map])MAPT=S.map;start('career');MAPT=mt;G.money=S.money;G.scn={id,d0:G.day};toast('Scenario: '+S.n+' · '+S.d,6000);}
+function startScn(id){const S=SCN[id];if(!S)return;const mt=MAPT;start('career',()=>{if(MAPS[S.map])MAPT=S.map;},()=>{MAPT=mt;G.money=S.money;G.scn={id,d0:G.day};toast('Scenario: '+S.n+' · '+S.d,6000);});}
 function openScn(){const card=document.querySelector('#menu .mcard'),el=$('scnList');if(el){el.remove();card.classList.remove('scnmode');fitMenu();return;}const d=document.createElement('div');d.id='scnList';card.classList.add('scnmode');d.innerHTML='<div class="mlab" style="display:block!important">Scenarios</div>'+Object.entries(SCN).map(([k,S])=>{let won=false;try{won=localStorage.getItem('metrob_scn_'+k)==='1';}catch(e){}return`<button data-scn="${k}">${won?'🏆 ':''}${S.n}<small>${S.d} · start ${fmt(S.money)}</small></button>`;}).join('')+'<button class="back" id="scnBack">← Back</button>';
   $('mScn').after(d);$('scnBack').onclick=()=>openScn();fitMenu();d.querySelectorAll('[data-scn]').forEach(b=>b.onclick=()=>{d.remove();card.classList.remove('scnmode');startScn(b.dataset.scn);});}
 /* ---------- parked cars along the kerbs of quiet streets (unless the No street parking policy is on) ---------- */
@@ -7471,7 +7488,17 @@ function showMenu(){
   $('mCont').style.display=has?'block':'none';
   requestAnimationFrame(()=>window.fitMenu&&fitMenu());
 }
-function start(mode){ensureFacades();if(mode)newGame(mode);else{if(!load())newGame('sandbox');else{const had=G.extRail;addOutsideRail();if(!had&&G.extRail)setTimeout(()=>toast('An intercity railway now crosses the map north of the city: build a train station next to it',5000),1500);}}$('menu').classList.add('hide');cat='view';tool='view';renderCats();buildWorld();cam.tx=0;cam.tz=0;
+// starting a game: the menu stays up with a spinner while the city is built and every shader is compiled in the background
+// (no frozen or blank screen); the first frame is drawn behind the menu, then the menu goes
+function start(mode,pre,post){const m=$('menu'),mb=m.querySelector('.mboot');if(window._loadHold)return;window._loadHold=true;m.classList.add('booting');if(mb)mb.lastChild.textContent='Building the city…';
+  setTimeout(()=>{const done=()=>{if(!window._loadHold)return;try{renderer.setRenderTarget(null);renderer.render(scene,camera);}catch(e){}window._loadHold=false;m.classList.remove('booting');m.classList.add('hide');if(mb)mb.lastChild.textContent='Loading the city engine…';};
+    const fail=e=>{window._loadHold=false;m.classList.remove('booting');m.classList.add('hide');throw e;};
+    try{if(pre)pre();start0(mode);}catch(e){fail(e);}
+    setTimeout(()=>{try{start1(mode);if(post)post();}catch(e){fail(e);}
+      setTimeout(()=>{let p=null;try{p=renderer.compileAsync?renderer.compileAsync(scene,camera):null;}catch(e){p=null;}
+        if(p)Promise.race([p,new Promise(r=>setTimeout(r,6000))]).then(done,done);else done();},0);},0);},40);}
+function start0(mode){ensureFacades();if(mode)newGame(mode);else{if(!load())newGame('sandbox');else{const had=G.extRail;addOutsideRail();if(!had&&G.extRail)setTimeout(()=>toast('An intercity railway now crosses the map north of the city: build a train station next to it',5000),1500);}}}
+function start1(mode){cat='view';tool='view';renderCats();buildWorld();cam.tx=0;cam.tz=0;
   ovI=0;updateOverlay();endTutSilently();
   if(mode&&!tutDone())startTut();
   else if(mode==='career')toast('Career: build roads, zone Residential, then add a power plant and water tower',5000);
@@ -7580,7 +7607,7 @@ let simErrN=0;function simErr(e){if(simErrN++<5)console.error('[sim]',e&&e.stack
 // frame-rate counter (Settings → Game → Show FPS)
 let fpsOn=(()=>{try{return localStorage.getItem('metrob_fps')==='1';}catch(e){return false;}})(),fpsN=0,fpsT0=0,fpsEl=null;
 function setFps(on){fpsOn=on;try{localStorage.setItem('metrob_fps',on?'1':'0');}catch(e){}if(!fpsEl){fpsEl=document.createElement('div');fpsEl.style.cssText='position:fixed;left:8px;bottom:84px;z-index:60;font:600 12px system-ui;color:#fff;background:rgba(0,0,0,.55);padding:3px 8px;border-radius:6px;pointer-events:none';document.body.appendChild(fpsEl);}fpsEl.style.display=on?'':'none';fpsEl.textContent='FPS …';}
-function loop(now){requestAnimationFrame(loop);if(!G&&menuEl&&!menuEl.classList.contains('hide'))return; // the menu draws itself: no 3D frame behind it
+function loop(now){requestAnimationFrame(loop);if(window._loadHold)return;if(!G&&menuEl&&!menuEl.classList.contains('hide'))return; // the menu draws itself: no 3D frame behind it
 if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Math.round(fpsN*1000/(now-fpsT0))+' FPS';fpsN=0;fpsT0=now;}}if(G)ugUpdate();
   const dt=Math.min(.1,(now-last)/1000);last=now;treeLod(dt);if(distLbl.length)placeDistLabels();stepCamAnim(dt);if(cat==='land'&&landTags.length)placeLandTags();{const zo=(tool==='R'||tool==='C'||tool==='I'||tool==='unzone')?.4:.11*(.35+.65*dayFnow);zoneOvMat.opacity+=(zo-zoneOvMat.opacity)*Math.min(1,dt*8);}
   if(G&&$('menu').classList.contains('hide'))try{
