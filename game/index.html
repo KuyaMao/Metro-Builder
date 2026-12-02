@@ -996,10 +996,23 @@ function antiTile(m,k2){m.onBeforeCompile=sh=>{if(m._obc0)m._obc0(sh);sh.fragmen
   diffuseColor*=sampledDiffuseColor;
   #endif`);};m.customProgramCacheKey=()=>'at'+k2;}
 // large, soft patches of darker/lighter surface (wear, repairs, damp): k = map-UV units per world unit
+const ROAD_TINT=0x8e9094;
 function macroVar(m,k,amp,at){m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`
   #ifdef USE_MAP
   vec4 sampledDiffuseColor=texture2D(map,vMapUv);
-  ${at?`{vec2 q=floor(vMapUv);float h=fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);vec2 f=fract(vMapUv);
+  ${at==='r'?`{
+    // roads: three offset grids of randomly turned, randomly shifted copies, blended by distance from each grid's cell edges.
+    // Wherever one grid has a seam another is mid-cell, so no edge or crack lines up and the asphalt never shows a repeat
+    vec2 gx=dFdx(vMapUv),gy=dFdy(vMapUv);vec3 acc=vec3(0.);float ws=0.,w2=0.;
+    for(int i=0;i<3;i++){vec2 u=vMapUv+float(i)*vec2(.3333,.6667);vec2 q=floor(u),f=fract(u);
+      float h=fract(sin(dot(q+float(i)*17.,vec2(12.9898,78.233)))*43758.5453),h2=fract(h*91.7),h3=fract(h*317.3);
+      vec2 r=h<.25?f:h<.5?vec2(1.-f.y,f.x):h<.75?vec2(1.-f.x,1.-f.y):vec2(f.y,1.-f.x);
+      vec2 ga=h<.25||(h>=.5&&h<.75)?gx:gx.yx,gb=h<.25||(h>=.5&&h<.75)?gy:gy.yx;
+      vec2 e2=min(f,1.-f);float e=min(e2.x,e2.y)*2.;float w=e*e*e+1e-4;
+      acc+=w*textureGrad(map,r+vec2(h2,h3),ga,gb).rgb;ws+=w;w2+=w*w;}
+    vec3 mu=textureLod(map,vec2(.5),12.).rgb,bl=acc/ws;
+    // keep the grain's contrast after blending (a plain average would wash the texture out)
+    sampledDiffuseColor=vec4(mu+(bl-mu)*ws/sqrt(w2),1.);}`:at?`{vec2 q=floor(vMapUv);float h=fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);vec2 f=fract(vMapUv);
     // each repeat of the texture is flipped/rotated at random and blended with a rotated copy: the crack pattern stops lining up
     vec2 r=h<.25?f:h<.5?vec2(1.-f.y,f.x):h<.75?vec2(1.-f.x,1.-f.y):vec2(f.y,1.-f.x);
     vec4 sA=textureGrad(map,r+q,dFdx(vMapUv),dFdy(vMapUv)),sB=texture2D(map,mat2(.8,-.6,.6,.8)*vMapUv*.61+.29);
@@ -1012,7 +1025,22 @@ function macroVar(m,k,amp,at){m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragme
   float n2=mix(mix(HN(i1),HN(i1+vec2(1,0)),f1.x),mix(HN(i1+vec2(0,1)),HN(i1+vec2(1,1)),f1.x),f1.y);
   sampledDiffuseColor.rgb*=1.+${amp.toFixed(3)}*((n1-.5)*1.3+(n2-.5)*.7);
   diffuseColor*=sampledDiffuseColor;
-  #endif`);};m.customProgramCacheKey=()=>'mv'+k+amp+(at?'a':'');}
+  #endif`);
+  // the road's bump detail (cracks, grain) follows the same turned and shifted copies, so relief and colour stay together
+  if(at==='r')sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_maps>',`
+  #ifdef USE_NORMALMAP_TANGENTSPACE
+  {vec2 gx=dFdx(vNormalMapUv),gy=dFdy(vNormalMapUv);vec3 nn=vec3(0.);
+    for(int i=0;i<3;i++){vec2 u=vNormalMapUv+float(i)*vec2(.3333,.6667);vec2 q=floor(u),f=fract(u);
+      float h=fract(sin(dot(q+float(i)*17.,vec2(12.9898,78.233)))*43758.5453),h2=fract(h*91.7),h3=fract(h*317.3);
+      vec2 r=h<.25?f:h<.5?vec2(1.-f.y,f.x):h<.75?vec2(1.-f.x,1.-f.y):vec2(f.y,1.-f.x);
+      bool st=h<.25||(h>=.5&&h<.75);
+      vec3 t=textureGrad(normalMap,r+vec2(h2,h3),st?gx:gx.yx,st?gy:gy.yx).xyz*2.-1.;
+      t.xy=h<.25?t.xy:h<.5?vec2(t.y,-t.x):h<.75?-t.xy:vec2(-t.y,t.x);
+      vec2 e2=min(f,1.-f);float e=min(e2.x,e2.y)*2.;nn+=(e*e*e+1e-4)*t;}
+    vec3 mapN=normalize(nn);mapN.xy*=normalScale;normal=normalize(tbn*mapN);}
+  #else
+  #include <normal_fragment_maps>
+  #endif`);};m.customProgramCacheKey=()=>'mv'+k+amp+(at?'a'+at:'');}
 // skies from Poly Haven: RGBE pairs (rgb mantissa + exponent) -> half-float equirect textures, scaled to the game's light level
 let skyHDR=null;
 function rgbeTex(k,target){const a=PACK[k+'_rgb'],b=PACK[k+'_exp'];if(!a||!b)return null;const W=a.naturalWidth,H=a.naturalHeight,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d',{willReadFrequently:true});
@@ -1038,7 +1066,9 @@ function applyPack(){
   if(PACK.ph_road_col){RCOL.asp=RCOL.hasp=0xffffff;RCOL.walk=0xe6e4e0;if(G)for(const t of G.tiles)if(t.road)markDirty(t);}
   surf(roadBatchMat,'ph_road','asphalt',7,.8);           // UV 1.5 per unit x 7 = a 2.4 m asphalt sample
   surf(walkMat,'ph_walk','paving',3.5,1);               // UV 4 per unit x 3.5 = 1.8 m concrete slabs (light exposed aggregate)
-  if(PACK.ph_road_col){macroVar(roadBatchMat,10.5,.18,true);macroVar(walkMat,14,.12);}
+  if(PACK.ph_road_col){macroVar(roadBatchMat,10.5,.14,'r');
+    // a dark, fresh-looking asphalt (like the bridge decks) for every road, old and new; paint and kerbs keep their own colours
+    roadBatchMat.color.setHex(ROAD_TINT);macroVar(walkMat,14,.12);}
   surf(sandMat,'ph_sand','sand',8,1);if(PACK.ph_sand_col)sandMat.color.set(0xfff4dc);else if(PACK.sand_col)sandMat.color.set(0xffe6bd);
   // the beach no longer looks like one picture repeated: every repeat is flipped or turned at random, blended with a turned copy,
   // and shaded by large and small patches of noise; the fringe and the wet sand share the same treatment
@@ -4105,7 +4135,9 @@ function placeTrailer(c,v,sl){const fx=Math.sin(c.yaw),fz=Math.cos(c.yaw),hb=v.L
   let dx=hx-(c.tax??1e9),dz=hz-(c.taz??1e9),d=Math.hypot(dx,dz);
   if(!(Math.abs(d-La)<.15)){c.tax=hx-fx*La;c.taz=hz-fz*La;dx=fx*La;dz=fz*La;d=La;}
   c.tax=hx-dx/d*La;c.taz=hz-dz/d*La;if(!c.tcol)c.tcol=new THREE.Color(v.tcols?v.tcols[c.i%v.tcols.length]:0xffffff);
-  _trl.position.set(hx,c.pos.y,hz);_trl.rotation.set(0,Math.atan2(dx,dz),0);_trl.updateMatrix();for(const m of v.tmeshes)m.setMatrixAt(sl,_trl.matrix);v.tpaint.setColorAt(sl,c.tcol);if(v.ttail)v.ttail.setColorAt(sl,c.brake?BRAKE_ON:BRAKE_OFF);}
+  {const ax=c.tax,az=c.taz,yH=wheelY(c,hx,hz),yA=wheelY(c,ax,az);_trl.position.set(hx,yH,hz);_trl.rotation.set(-Math.atan2(yH-yA,La),Math.atan2(dx,dz),0,'YXZ');_trl.updateMatrix();_trl.rotation.order='XYZ';}for(const m of v.tmeshes)m.setMatrixAt(sl,_trl.matrix);v.tpaint.setColorAt(sl,c.tcol);if(v.ttail)v.ttail.setColorAt(sl,c.brake?BRAKE_ON:BRAKE_OFF);}
+// road height under a wheel: the tile the point is over, if the car is on it or next to it (so a ramp's lower road never counts)
+function wheelY(c,x,z){let t=T(Math.floor(x+N/2),Math.floor(z+N/2));if(t!==c.a&&t!==c.b&&t!==c.prev)t=c.a;return surfY(t,x,z);}
 function setCar(c,k,hide){const v=c.v;if(!hide){dummy.updateMatrix();const sl=v.cnt++;for(const m of v.meshes)m.setMatrixAt(sl,dummy.matrix);v.paint.setColorAt(sl,c.col);if(v.tail)v.tail.setColorAt(sl,c.brake?BRAKE_ON:BRAKE_OFF);if(v.trl)placeTrailer(c,v,sl);}
   if(beams.visible){if(hide){beams.setMatrixAt(k,hideM);flares.setMatrixAt(k,hideM);rflares.setMatrixAt(k,hideM);return;}
     const fxz=Math.sin(c.yaw),fzz=Math.cos(c.yaw);
@@ -4692,7 +4724,11 @@ function updateCars(dt){
     let lo=laneOff(c.a,c.lane||0);if(c.pre&&c.pre.ex&&c.a.rt==='h'&&c.b&&c.b!==c.pre.J&&roadNeighbors(c.pre.J).includes(c.b)){const u=clamp((c.p-.15)/.7,0,1);lo+=(RL-lo)*u*u*(3-2*u);}if(c.emerg==='work')lo=Math.max(lo,rtOf(c.a).cw-.05);if(c.v.id==='bus'&&c.a.bs&&c.b!==c.prev&&c.bsK!==c.a)lo=Math.max(lo,rtOf(c.a).cw-.055);if(c.offC==null)c.offC=lo;c.offC+=(lo-c.offC)*Math.min(1,dt*2.6);
     if(c.a.road)TRAF[key(c.a)]+=dt*(c.cur<c.sp*.35?3:1);
     _pcar=c;const pp=pathAt(c.a,c.prev,c.b,c.p,c.offC),y=surfY(c.a,pp.x,pp.z);_pcar=null;_ppH=null;
-    c.pos.set(pp.x,y,pp.z);c.yaw=Math.atan2(pp.tx,pp.tz);const d=c.a._ramp,pitch=d?-Math.atan(((d[3]??.13)-(d[2]??0))*(pp.tx*d[0]+pp.tz*d[1])):0;
+    // on a ramp or bridge approach the body rests on its wheels: the road height is read under the front and the rear axle
+    // (each on whichever tile it is over), the body sits between them and pitches to match, so no wheel floats or sinks
+    c.yaw=Math.atan2(pp.tx,pp.tz);let pitch=0,yy=y;
+    if(c.a._ramp||(c.b&&c.b._ramp)||(c.prev&&c.prev._ramp)){const tl=Math.hypot(pp.tx,pp.tz)||1,fx=pp.tx/tl,fz=pp.tz/tl,hb=c.v.L*.36,yF=wheelY(c,pp.x+fx*hb,pp.z+fz*hb),yR=wheelY(c,pp.x-fx*hb,pp.z-fz*hb);yy=(yF+yR)/2;pitch=-Math.atan2(yF-yR,2*hb);}
+    c.pos.set(pp.x,yy,pp.z);c.pitch=pitch;
     dummy.position.copy(c.pos);dummy.rotation.set(pitch,c.yaw,0,'YXZ');dummy.scale.set(1,1,1);setCar(c,k,false);dummy.rotation.order='XYZ';
   }
   NFt-=dt;if(NFt<=0){NFt=3;scene.traverse(o=>{const g=o.geometry;if(g&&g.attributes&&g.attributes.normal&&!g.userData.nf){g.userData.nf=1;fixNormals(g);}});}
@@ -6945,7 +6981,7 @@ const Snd=(()=>{
       if(info.cars>20&&Math.random()<.08*near)fx.horn();}}
     if(apReady){
       // ambience beds: traffic hum near a busy city, birds by day and crickets at night (fewer over dense streets), rain in wet weather, waves by the sea
-      const wet=info.wx==='rain',want={traffic:.75*near*(.25+.75*busy),birds:(info.day>.45&&!wet?.55:0)*near*(1-.6*busy),night:(info.day<.3&&!wet?.5:0)*near*(1-.5*busy),rain:wet?.8*(.4+.6*near):0,sea:.8*clamp(1-info.sea/6,0,1)*(.3+.7*near)};
+      const wet=info.wx==='rain',want={traffic:.75*near*(.25+.75*busy),birds:(info.day>.45&&!wet?.16:0)*near*(1-.6*busy),night:(info.day<.3&&!wet?.2:0)*near*(1-.5*busy),rain:wet?.8*(.4+.6*near):0,sea:.8*clamp(1-info.sea/6,0,1)*(.3+.7*near)};
       for(const k in ambL){const L=ambL[k],w=want[k]||0;L.v+=(w-L.v)*Math.min(1,dt*.8);L.g.gain.value=L.v;if(L.v>.01&&!L.on){L.on=true;L.a.play().catch(()=>{L.on=false;});}else if(L.v<.005&&L.on&&w<.005){L.on=false;L.a.pause();}}
       ambG.gain.setTargetAtTime(0,ctx.currentTime,.5);
       // music: the game's own tracks, one after another with a quiet gap; the radio takes over when it is on
@@ -7526,7 +7562,7 @@ function updateWeather(dt){if(weatherMode==='real')RealWx.tick();const w=weather
   if(rain.visible){const R=Math.max(6,Math.min(30,cam.dist*.9)),H=R*.9,len=.05+R*.012;for(let i=0;i<RAIN_N;i++){const sx=rainSeed[i*3],sz=rainSeed[i*3+1];const tn=performance.now();let sy=(rainSeed[i*3+2]-tn*(snow?.00008:.00045)*(1+sx*.3))%1;if(sy<0)sy+=1;
       const dr=snow?Math.sin(tn*.001+i)*.15:0,x=cam.tx+(sx-.5)*2*R+dr,z=cam.tz+(sz-.5)*2*R,y=sy*H,ln=snow?.012:len;rainPos.set([x,y,z,x+(snow?.008:.01),y+ln,z+(snow?.008:.01)],i*6);}rainGeo.attributes.position.needsUpdate=true;}
   // wet streets: darker, glossier asphalt that reflects lights
-  roadBatchMat.roughness=(roadBatchMat.roughnessMap?1:.88)-wetF*.58;paintRoadMat.roughness=.75-wetF*.45;walkMat.roughness=(walkMat.roughnessMap?1:.9)-wetF*.5;walkMat.color.setScalar(1-wetF*.2);roadBatchMat.color.setScalar(1-wetF*.25);roadBatchMat.envMap=wetF>.05?envRT.texture:null;roadBatchMat.envMapIntensity=wetF*.8;if((wetF>.05)!==roadBatchMat._wet){roadBatchMat._wet=wetF>.05;roadBatchMat.needsUpdate=true;}}
+  roadBatchMat.roughness=(roadBatchMat.roughnessMap?1:.88)-wetF*.58;paintRoadMat.roughness=.75-wetF*.45;walkMat.roughness=(walkMat.roughnessMap?1:.9)-wetF*.5;walkMat.color.setScalar(1-wetF*.2);roadBatchMat.color.setHex(roadBatchMat.map&&PACK.ph_road_col?ROAD_TINT:0xffffff).multiplyScalar(1-wetF*.25);roadBatchMat.envMap=wetF>.05?envRT.texture:null;roadBatchMat.envMapIntensity=wetF*.8;if((wetF>.05)!==roadBatchMat._wet){roadBatchMat._wet=wetF>.05;roadBatchMat.needsUpdate=true;}}
 let hudT=0,clockMode=(()=>{try{return localStorage.getItem('metrob_clock')||'device';}catch(e){return'device';}})(),clock=.35,last=performance.now(),acc=0;
 const _grey=new THREE.Color(),hazeDay=new THREE.Color(0x86a59a),haze=new THREE.Color(),_cw=new THREE.Color(0xffffff),skyDay=new THREE.Color(0xa9d3ec),skyNight=new THREE.Color(0x0b1430),skyDusk=new THREE.Color(0xf2a36b),sky=new THREE.Color();
 function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();postResize();}

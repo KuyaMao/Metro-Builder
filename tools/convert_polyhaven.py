@@ -119,3 +119,7 @@ for slot, (asset, W) in SKY.items():
     Image.fromarray(np.clip(a * sc[..., None], 0, 255).astype(np.uint8), 'RGB').save(os.path.join(OUT, f'env_{slot}_rgb.png'), optimize=True)
     Image.fromarray(np.where(mx > 1e-32, e + 128, 0).astype(np.uint8), 'L').save(os.path.join(OUT, f'env_{slot}_exp.png'), optimize=True)
     print('env', slot, (os.path.getsize(os.path.join(OUT, f'env_{slot}_rgb.png')) + os.path.getsize(os.path.join(OUT, f'env_{slot}_exp.png'))) // 1024, 'KB')
+
+# the road texture without its cracks (they would repeat in the same place on every repeat)
+import subprocess
+subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "clean_road.py"), OUT], check=True)
