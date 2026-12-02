@@ -738,10 +738,31 @@ const waterNorm=(()=>{const S=256,c=document.createElement('canvas');c.width=c.h
 let waterMesh,shoreG=null,shoreDirty=false;
 /* smooth coastline (CS-like): the water tiles are blended into a soft field and contoured on a fine grid (marching squares),
    so the sea meets the land in curves, with a sandy beach band following the same curve. Occupied land is never covered. */
+/* ---------- water past the map edge ----------
+   A river, lake or bay that reaches the edge of the map carries on outside it, so it never stops dead against the
+   countryside: a river keeps flowing to the horizon (gently meandering), a wide lake narrows into the river that drains it.
+   Each run of water tiles along the W, E and N edges becomes one channel; the south edge is already open sea. */
+let OUTW=[],outWKey='';
+function outWCompute(){OUTW=[];if(!G)return;const seaRow=SEA_W+N/2-3,rows=[['W',i=>T(0,i)],['E',i=>T(N-1,i)],['N',i=>T(i,0)]];
+  for(const[side,f]of rows){let st=-1;for(let i=0;i<=N;i++){const w=i<N&&f(i)&&f(i).water;if(w&&st<0)st=i;if(!w&&st>=0){const e=i-1,w0=e-st+1,s0=st;st=-1;
+    // water that runs into the open sea in the south corner is a bay or coast: it carries on outside as open sea
+    if(side!=='N'&&e>=seaRow){const c=(s0+N+12)/2,ph=(s0*1.37+side.charCodeAt(0))%6.283;OUTW.push({side,c,w0:N+12-s0,ph,A:4,L:90,lake:false,sea:true});continue;}
+    // a channel that would run along the expressway or the intercity railway outside the map is kept short
+    const c=(s0+e+1)/2,ph=(c*1.37+side.charCodeAt(0))%6.283,nearLine=side!=='N'&&[N/2,OFF-1+.5].some(r=>Math.abs(c-r)<w0/2+6);
+    OUTW.push({side,c,w0,ph,A:Math.min(5,1+w0*.25),L:nearLine?Math.max(3,w0*.6):90,lake:w0>16});}}}}
+// centre offset and half width of a channel at a distance d (tiles) from the map edge
+function outWShape(o,d){const sm=v=>v<=0?0:v>=1?1:v*v*(3-2*v);const cen=o.c+o.A*sm(d/14)*Math.sin(d*.07+o.ph)+o.A*.5*sm(d/20)*Math.sin(d*.023+o.ph*1.7);
+  let hw=o.w0/2+Math.min(o.w0*.05,3)*sm(d/10)*Math.sin(d*.11+o.ph*2.3);if(o.lake)hw*=1-(1-Math.max(.3,6/o.w0))*sm(d/(o.w0*1.4));
+  if(d>o.L-4)hw*=Math.max(0,(o.L-d)/4);return[cen,hw];}
+// how far inside a channel a point outside the map is (tiles; >0 = water), in map tile units (0..N along each edge)
+function outWDepth(u,v){let best=-99;const h=N;for(const o of OUTW){let d,l;if(o.side==='W'){if(u>=0)continue;d=-u;l=v;}else if(o.side==='E'){if(u<h)continue;d=u-h;l=v;}else{if(v>=0)continue;d=-v;l=u;}
+    if(d>o.L+1)continue;const[cen,hw]=outWShape(o,d);const k=hw-Math.abs(l-cen);if(k>best)best=k;}return best;}
+const outWTile=(x,z)=>OUTW.length&&outWDepth(x+.5,z+.5)>0?1:0;
 function buildShore(){shoreDirty=false;if(shoreG){scene.remove(shoreG);shoreG.traverse(o=>{if(o.geometry)o.geometry.dispose();});shoreG=null;}if(!G)return;
+  {const k=G.map+'|'+G.tiles.filter(t=>t.water&&(t.x===0||t.z===0||t.x===N-1)).map(t=>t.x*N+t.z).join(',');if(k!==outWKey){outWKey=k;outWCompute();forestFit();}}
   let z0=N,z1=-1,x0=N,x1=-1;for(const t of G.tiles)if(t.water){z0=Math.min(z0,t.z);z1=Math.max(z1,t.z);x0=Math.min(x0,t.x);x1=Math.max(x1,t.x);}if(z1<0)return;
   const PAD=4;x0=Math.max(0,x0-PAD);x1=Math.min(N-1,x1+PAD);z0=Math.max(0,z0-PAD);z1=Math.min(N-1,z1+PAD);
-  const Rs=4,nx=(x1-x0+1)*Rs+1,nz=(z1-z0+1)*Rs+1+Rs*2,W=(x,z)=>{const t=T(x,z);return t?(t.water?1:0):(z>=N?1:0);},occ=t=>t&&!t.water&&(t.road||t.b||t.ref!=null||t.rail||t.metro||t.runway),wet=t=>t&&t.water&&t.road;
+  const Rs=4,nx=(x1-x0+1)*Rs+1,nz=(z1-z0+1)*Rs+1+Rs*2,W=(x,z)=>{const t=T(x,z);return t?(t.water?1:0):(z>=N?1:outWTile(x,z));},occ=t=>t&&!t.water&&(t.road||t.b||t.ref!=null||t.rail||t.metro||t.runway),wet=t=>t&&t.water&&t.road;
   // smoothed water field: kernel weights per sub-tile phase are precomputed, and samples whose whole kernel is all land or all water are filled directly
   const field=(r)=>{const F=new Float32Array(nx*nz),ri=Math.ceil(r),gx0=x0-ri-1,gz0=z0-ri-1,gW=(x1-x0+1)+2*ri+3,gH=Math.ceil(nz/Rs)+2*ri+3,S=new Int32Array((gW+1)*(gH+1));
     for(let z=0;z<gH;z++){let row=0;for(let x=0;x<gW;x++){row+=W(gx0+x,gz0+z);S[(z+1)*(gW+1)+x+1]=S[z*(gW+1)+x+1]+row;}}
@@ -759,7 +780,7 @@ function buildShore(){shoreDirty=false;if(shoreG){scene.remove(shoreG);shoreG.tr
   // marching squares: triangles covering field >= lv
   // marching squares, fast: cells wholly inside are merged into one quad per run along the row, cells wholly outside are skipped,
   // and (under) the layers below the water skip the open water, which the water surface covers anyway
-  const cont=(Fd,lv,y,hi)=>{const pos=[],ox=x0-N/2,oz=z0-N/2,q=1/Rs;let A=[],B=[];
+  const mkCont=(F,nx,nz,ox,oz,q)=>(Fd,lv,y,hi)=>{const pos=[];let A=[],B=[];
     const quad=(xa,xb,za,zb)=>pos.push(xa,y,za,xb,y,zb,xb,y,za,xa,y,za,xa,y,zb,xb,y,zb);
     // clip a polygon (x,z,field,water) to field>=lv, then (hi) to water<=hi: the edge follows the smooth contour, never the grid
     const clip=(P,O,idx,th,keepAbove)=>{O.length=0;const n=P.length/4;for(let m=0;m<n;m++){const a=m*4,b=((m+1)%n)*4,va=P[a+idx],vb=P[b+idx],ia=keepAbove?va>=th:va<=th,ib=keepAbove?vb>=th:vb<=th;
@@ -780,14 +801,26 @@ function buildShore(){shoreDirty=false;if(shoreG){scene.remove(shoreG);shoreG.tr
     for(let k=0;k<pa.length;k+=9){const ux=pa[k+3]-pa[k],uz=pa[k+5]-pa[k+2],vx=pa[k+6]-pa[k],vz=pa[k+8]-pa[k+2];if(uz*vx-ux*vz<0)for(let r=0;r<3;r++){const tt=pa[k+3+r];pa[k+3+r]=pa[k+6+r];pa[k+6+r]=tt;}}
     g.setAttribute('position',new THREE.BufferAttribute(pa,3));const uv=new Float32Array(pa.length/3*2);for(let k=0,m=0;k<pa.length;k+=3,m+=2){uv[m]=pa[k]*.6;uv[m+1]=-pa[k+2]*.6;}g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
     const nr=new Float32Array(pa.length);for(let k=1;k<nr.length;k+=3)nr[k]=1;g.setAttribute('normal',new THREE.BufferAttribute(nr,3));return g;};
-  shoreG=new THREE.Group();const cut=(A)=>{const o=new Float32Array(A.length);for(let k=0;k<A.length;k++){const f=F[k];if(f<=.62){o[k]=A[k];continue;}const q=f>=.92?1:(f-.62)/.3;o[k]=A[k]*(1-q*q*(3-2*q));}return o;},cF=cut(F),cFS=cut(FS);
+  const cont=mkCont(F,nx,nz,x0-N/2,z0-N/2,1/Rs);
+  shoreG=new THREE.Group();const layers=(F,FS,cont,wy)=>{const cut=(A)=>{const o=new Float32Array(A.length);for(let k=0;k<A.length;k++){const f=F[k];if(f<=.62){o[k]=A[k];continue;}const q=f>=.92?1:(f-.62)/.3;o[k]=A[k]*(1-q*q*(3-2*q));}return o;},cF=cut(F),cFS=cut(FS);
   const sUV=g=>{g.attributes.uv.array.forEach((v,k,a)=>a[k]=v/.6*1.2);return g;};
   const edge=new THREE.Mesh(sUV(cont(cFS,.07,.0058,.56)),sandEdgeMat);edge.receiveShadow=true;edge.renderOrder=1;shoreG.add(edge);
   const sand=new THREE.Mesh(sUV(cont(cFS,.16,.0062,.56)),sandMat);sand.receiveShadow=true;shoreG.add(sand);
   // wet sand at the waterline, a thin line of foam, then the water itself
   for(const[lv,y]of[[.25,.0063],[.29,.00635],[.33,.0064],[.37,.00645],[.41,.0065],[.45,.00655]]){const wetM=new THREE.Mesh(sUV(cont(cF,lv,y,.56)),wetSandMat);wetM.receiveShadow=true;wetM.renderOrder=1;shoreG.add(wetM);}   // three see-through layers: the sand darkens gradually towards the water
   const foam=new THREE.Mesh(cont(F,.49,.0069,.53),foamMat);foam.renderOrder=2;shoreG.add(foam);
-  const wm=new THREE.Mesh(cont(F,.5,.0072),waterMatW);wm.receiveShadow=true;shoreG.add(wm);scene.add(shoreG);}
+  const wm=new THREE.Mesh(cont(F,.5,wy),waterMatW);wm.receiveShadow=true;shoreG.add(wm);};
+  layers(F,FS,cont,.0072);
+  // the channels outside the map: the same layers (sand, wet sand, foam, water) from a field built from the channel's shape
+  for(const o of OUTW){const q=.25,hwM=o.w0/2*1.12+o.A*1.6+5,Lm=o.L+2;let ux0,ux1,vz0,vz1;
+    if(o.side==='W'){ux0=-Lm;ux1=0;vz0=o.c-hwM;vz1=o.c+hwM;}else if(o.side==='E'){ux0=N;ux1=N+Lm;vz0=o.c-hwM;vz1=o.c+hwM;}else{ux0=o.c-hwM;ux1=o.c+hwM;vz0=-Lm;vz1=0;}
+    const sx=Math.round((ux1-ux0)/q)+1,sz=Math.round((vz1-vz0)/q)+1,Fo=new Float32Array(sx*sz),FSo=new Float32Array(sx*sz);
+    for(let j=0;j<sz;j++)for(let i=0;i<sx;i++){const u=ux0+i*q,v=vz0+j*q;let k;
+      // at the map edge itself the value is taken just outside, so the channel meets the water inside without a seam
+      const uu=o.side==='W'?Math.min(u,-.01):o.side==='E'?Math.max(u,N+.01):u,vv=o.side==='N'?Math.min(v,-.01):v;k=outWDepth(uu,vv);
+      Fo[j*sx+i]=clamp(.5+k/2.4,0,1);FSo[j*sx+i]=clamp(.5+(k+.35)/3,0,1);}
+    layers(Fo,FSo,mkCont(Fo,sx,sz,ux0-N/2,vz0-N/2,q),.0071);}
+  scene.add(shoreG);}
 const waterMatW=new THREE.MeshStandardMaterial({color:0x1d607c,roughness:.05,metalness:.2,envMapIntensity:.95,transparent:true,opacity:.92,normalMap:waterNorm,normalScale:new THREE.Vector2(.7,.7)});
 // the open sea past the map edge (world-space UVs so the ripples match the water tiles)
 {const W=GROUND_W/2,h=N/2,q=(x0,z0,x1,z1)=>{const g=new THREE.PlaneGeometry(x1-x0,z1-z0).rotateX(-Math.PI/2).translate((x0+x1)/2,.004,(z0+z1)/2),uv=g.attributes.uv,p=g.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,p.getX(i)*.6,-p.getZ(i)*.6);return g;};
@@ -840,13 +873,16 @@ function impInit(){const im=PACK.imp_tree_small_02;if(!im)return;const t=new THR
 let treeLodT=0;function treeLod(dt){treeLodT-=dt;if(treeLodT>0)return;treeLodT=.25;const p=camera.position;const lo=typeof hiGfx!=='undefined'&&!hiGfx;for(const P of TPL){const dd=Math.hypot(p.x-P.cx,p.y,p.z-P.cz)-PLOT*.5,lv=dd>(lo?30:45)?2:dd>(lo?10:18)?1:0;for(const m of[P.c,P.p]){const g=lv===2?m.userData.gf:lv===1?m.userData.gl:m.userData.gh;if(m.geometry!==g)m.geometry=g;}}}
 const dummy = new THREE.Object3D();
 // countryside forest outside the map (simple shapes; it is mostly seen from far away)
-let forestR=null;
+let forestR=null,forestP=null;const FOREST=[];
+// the countryside trees, minus any standing in the water that continues past the map edge (and its banks)
+function forestFit(){if(!forestR)return;let a=0,b=0;for(const[k,M,c,x,z]of FOREST){if(OUTW.length&&outWDepth(x+N/2,z+N/2)>-1.6)continue;if(k===forestR){k.setMatrixAt(a,M);k.setColorAt(a++,c);}else{k.setMatrixAt(b,M);k.setColorAt(b++,c);}}
+  forestR.count=a;forestP.count=b;for(const k of[forestR,forestP]){k.instanceMatrix.needsUpdate=true;if(k.instanceColor)k.instanceColor.needsUpdate=true;}}
 {const H=N/2,n=2600,m=new THREE.InstancedMesh(TREEG_RF.clone(),treeMat,n),pm=new THREE.InstancedMesh(TREEG_PF.clone(),pineMat,n);let a=0,b=0;const cc=new THREE.Color();
   for(let i=0;i<n*2.2;i++){const x=(Math.random()*2-1)*(H+70),z=(Math.random()*2-1)*(H+70),ex=Math.max(Math.abs(x),Math.abs(z))-H;if(ex<3||z>SEA_W-3)continue;
     const clump=Math.sin(x*.08)*Math.cos(z*.07)+Math.sin(x*.031+z*.027);if(clump<-.2)continue;if(Math.abs(x)>H&&(Math.abs(z-.5)<1.3||Math.abs(z-(OFF-1-N/2+.5))<1))continue;const pine=Math.random()<.4,s=.8+Math.random()*.7;
     dummy.position.set(x,0,z);dummy.rotation.set(0,Math.random()*6.28,0);dummy.scale.set(s,s*(.9+Math.random()*.3),s);dummy.updateMatrix();cc.set(LEAF[i%LEAF.length]).offsetHSL(0,-.05,-.04).convertSRGBToLinear();
-    if(pine&&b<n){pm.setMatrixAt(b,dummy.matrix);pm.setColorAt(b++,cc);}else if(!pine&&a<n){m.setMatrixAt(a,dummy.matrix);m.setColorAt(a++,cc);}}
-  m.count=a;pm.count=b;forestR=m;for(const k of[m,pm]){k.castShadow=false;k.receiveShadow=true;k.frustumCulled=false;scene.add(k);}}
+    if(pine&&b<n){FOREST.push([pm,dummy.matrix.clone(),cc.clone(),x,z]);b++;}else if(!pine&&a<n){FOREST.push([m,dummy.matrix.clone(),cc.clone(),x,z]);a++;}}
+  forestR=m;forestP=pm;forestFit();for(const k of[m,pm]){k.castShadow=false;k.receiveShadow=true;k.frustumCulled=false;scene.add(k);}}
 let treeDirty=true;
 function setTree(t){treeDirty=true;}
 /* ---------- terrain: gentle hills over open country ----------
@@ -7666,7 +7702,7 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
 G=null;
 showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
-window.MB={VT:VTYPES,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
+window.MB={VT:VTYPES,outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
 }
 </script>
