@@ -11,18 +11,18 @@ os.makedirs(OUT, exist_ok=True)
 # which download feeds which game surface. Each slot: (asset, size, target mean brightness or None, desaturate 0..1)
 SURF = {  # slot: (asset, colour size, normal size, target mean brightness or None, desaturate 0..1)
     'road':  ('asphalt_02', 2048, 2048, 'raw', 0),            # the player's choice; true colours, the game draws them untinted
-    'walk':  ('gravel_embedded_concrete', 1024, 1024, .7, .6),  # light exposed-aggregate concrete (scored joints added below)
-    'plaza': ('brushed_concrete_04', 1024, 1024, None, 0),
-    'grass': ('rocky_terrain_02', 2048, 1024, None, 0),
-    'grass2':('grass_ground', 1024, 512, None, 0),
-    'sand':  ('coast_sand_01', 1024, 512, None, 0),
+    'walk':  ('gravel_embedded_concrete', 2048, 2048, .7, .6),  # light exposed-aggregate concrete (scored joints added below)
+    'plaza': ('brushed_concrete_04', 2048, 2048, None, 0),
+    'grass': ('rocky_terrain_02', 2048, 2048, None, 0),
+    'grass2':('grass_ground', 2048, 1024, None, 0),
+    'sand':  ('coast_sand_01', 2048, 2048, None, 0),
 }
 FAC = {  # facade backgrounds (multiplied by the building colour, so near-white and neutral), tiled into one 1024 square
     'res':   ('concrete_wall_009', .93, .85, 6),
     'glass': ('concrete_wall_007', .9, .85, 6),
     'ind':   ('corrugated_iron_02', .9, .9, 8),
 }
-SKY = {'day': ('kloppenheim_06_puresky', 2048), 'dusk': ('highway_bridge_sunset', 1024)}
+SKY = {}  # skies unchanged (see game/tex env_*)
 
 def find_maps(asset):
     """returns dict kind->image bytes reader, from a zip or loose files"""
@@ -98,12 +98,12 @@ for slot, (asset, n, nn, target, desat) in SURF.items():
 for kind, (asset, target, desat, k) in FAC.items():
     m = find_maps(asset)
     if not m: print('missing', asset); continue
-    t = -(-1024 // k)
+    FS = 2048; t = -(-FS // k)
     col = neutral(resize(load(m['diff']), t), target, desat)
     if 'disp' in m: h = resize(load(m['disp'], True), t)
     else: h = np.full((t, t), .5)
     h = .5 + (h - h.mean()) / (h.std() * 4 + 1e-6) * .25
-    til = lambda a: np.tile(a, (k, k) + ((1,) if a.ndim == 3 else ()))[:1024, :1024]
+    til = lambda a: np.tile(a, (k, k) + ((1,) if a.ndim == 3 else ()))[:FS, :FS]
     save(til(col), f'ph_fac_{kind}_col'); save(til(h), f'ph_fac_{kind}_hgt')
 
 # skies: equirect HDR stored as RGBE in a PNG (rows top-down), decoded by the game into a float texture

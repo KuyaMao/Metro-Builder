@@ -15,11 +15,15 @@ mtag = '<script src="modelpack.js"></script>'
 if out.count(mtag) != 1:
     sys.exit('modelpack.js script tag not found in game/index.html')
 out = out.replace(mtag, '<script>' + (root / 'game/modelpack.js').read_text(encoding='utf-8') + '</script>')
+atag = '<script src="audiopack.js"></script>'
+if out.count(atag) != 1:
+    sys.exit('audiopack.js script tag not found in game/index.html')
+out = out.replace(atag, '<script>' + (root / 'game/audiopack.js').read_text(encoding='utf-8') + '</script>')
 (root / 'windows/app').mkdir(parents=True, exist_ok=True)
 # the Windows app keeps the engine and the packs as separate files: Chromium parses them off the main thread and caches
 # the compiled code, so the menu appears at once and later launches are faster (the single PC file stays self-contained)
 import shutil
-for f in ['three-r170.min.js', 'texpack.js', 'modelpack.js']:
+for f in ['three-r170.min.js', 'texpack.js', 'modelpack.js', 'audiopack.js']:
     shutil.copyfile(root / 'game' / f, root / 'windows/app' / f)
 (root / 'windows/app/index.html').write_text(html, encoding='utf-8')
 (root / 'MetroBuilder-PC.html').write_text(out, encoding='utf-8')

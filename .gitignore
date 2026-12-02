@@ -5,3 +5,4 @@ windows/dist/
 windows/app/
 windows/package-lock.json
 game/tex/
+game/audio/
