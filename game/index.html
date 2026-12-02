@@ -3962,6 +3962,10 @@ const cars=[],TB_MAX=16,LOTCX=24,SVCV={evac:1,firetruck:1,ambulance:1,police:1,h
 const VSCALE={sedan:[.87,1],taxi:[.87,1],hatch:[.87,.97],coupe:[.86,.98],suv:[.86,.95],MPV:[.87,.9],pickup:[.86,.97],jeepney:[.9,1],bus:[.9,1],truck:[.9,1],motorcycle:[.64,.64],tricycle:[.72,.72]};
 // real-world lengths in metres (1 unit = 25 m): every vehicle is scaled to its true size
 const VREAL={pvan:5.2,maint:5.3,mail:4.9,garbage:8.5,hearse:5.6,kvan:4.9,ksports:4.6,khatch:4.3,ksuv:4.9,kpickup:5.3,kdelivery:6.5,kdelflat:6.5,kgarbage:8.5,pickup:5.3,MPV:4.9,coupe:4.7,sedan:4.8,hatch:4.0,suv:4.8,semi:6.2,coach:12.5,evac:12,taxi:4.8,jeep:4.3,police:4.9,ambulance:6.0,firetruck:9.5,jeepney:7.2,bus:12,truck:9,motorcycle:2.0,tricycle:2.7};
+// the city's own traffic keeps its old pool size; the expressway's through traffic gets extra cars and lorries of the kinds
+// that use it, so the expressway is busy whatever the city's size
+const CITY_CARS=VTYPES.reduce((s,v)=>s+v.n,0);
+for(const v of VTYPES)if(['pickup','MPV','coupe','sedan','hatch','suv','taxi','jeep','truck','semi','kvan','ksports','khatch','ksuv','kpickup','kdelivery','kdelflat'].includes(v.id))v.n=Math.round(v.n*(v.id==='semi'||v.id==='truck'?2.6:1.8));
 for(const v of VTYPES){let[ssx,ssl]=v.o.model?(v.id==='bus'?[.7,1]:[.92,1]):VSCALE[v.id]||[1,1];if(VREAL[v.id]){const f=VREAL[v.id]/25/(v.o.L*ssl);ssx*=f;ssl*=f;}scaleP(v.P,ssx,ssl,ssl);v.L=v.o.L*ssl;v.ly=v.o.lightY*ssl;v.fxs=(v.o.fx||(v.id==='bus'||v.id==='truck'||v.id==='semi'?1.2:1))*ssx;v.meshes=[];
   if(v.trl){v.tmeshes=[];v.tLa=SEMI_AX;v.Lg=v.o.L*ssl+2*(.06+.544-SEMI_KP);for(const k in MATS){if(!v.trl[k].length)continue;const m=new THREE.InstancedMesh(mergeG(v.trl[k]),MATS[k],v.n);m.castShadow=(k==='paint'||k==='det');m.frustumCulled=false;m.count=0;scene.add(m);v.tmeshes.push(m);v['t'+k]=m;}}
   for(const k in MATS){if(!v.P[k].length)continue;const m=new THREE.InstancedMesh(mergeG(v.P[k]),v.o.model&&MATS_M[k]?MATS_M[k]:MATS[k],v.n+(v.id==='bus'?TB_MAX:0)+(v.id==='sedan'||v.id==='hatch'?LOTCX:0));m.castShadow=(k==='paint'||k==='det');m.frustumCulled=false;scene.add(m);v.meshes.push(m);v[k]=m;}
@@ -4135,9 +4139,9 @@ function placeTrailer(c,v,sl){const fx=Math.sin(c.yaw),fz=Math.cos(c.yaw),hb=v.L
   let dx=hx-(c.tax??1e9),dz=hz-(c.taz??1e9),d=Math.hypot(dx,dz);
   if(!(Math.abs(d-La)<.15)){c.tax=hx-fx*La;c.taz=hz-fz*La;dx=fx*La;dz=fz*La;d=La;}
   c.tax=hx-dx/d*La;c.taz=hz-dz/d*La;if(!c.tcol)c.tcol=new THREE.Color(v.tcols?v.tcols[c.i%v.tcols.length]:0xffffff);
-  {const ax=c.tax,az=c.taz,yH=wheelY(c,hx,hz),yA=wheelY(c,ax,az);_trl.position.set(hx,yH,hz);_trl.rotation.set(-Math.atan2(yH-yA,La),Math.atan2(dx,dz),0,'YXZ');_trl.updateMatrix();_trl.rotation.order='XYZ';}for(const m of v.tmeshes)m.setMatrixAt(sl,_trl.matrix);v.tpaint.setColorAt(sl,c.tcol);if(v.ttail)v.ttail.setColorAt(sl,c.brake?BRAKE_ON:BRAKE_OFF);}
+  {const ax=c.tax,az=c.taz,yH=c.pos.y+Math.tan(c.pitch||0)*hb,yA=wheelY(c,ax,az);_trl.position.set(hx,yH,hz);_trl.rotation.set(-Math.atan2(yH-yA,La),Math.atan2(dx,dz),0,'YXZ');_trl.updateMatrix();_trl.rotation.order='XYZ';}for(const m of v.tmeshes)m.setMatrixAt(sl,_trl.matrix);v.tpaint.setColorAt(sl,c.tcol);if(v.ttail)v.ttail.setColorAt(sl,c.brake?BRAKE_ON:BRAKE_OFF);}
 // road height under a wheel: the tile the point is over, if the car is on it or next to it (so a ramp's lower road never counts)
-function wheelY(c,x,z){let t=T(Math.floor(x+N/2),Math.floor(z+N/2));if(t!==c.a&&t!==c.b&&t!==c.prev)t=c.a;return surfY(t,x,z);}
+function wheelY(c,x,z){let t=T(Math.floor(x+N/2),Math.floor(z+N/2));if(!t||t!==c.a&&t!==c.b&&t!==c.prev&&t!==c.pp2)t=c.a;return surfY(t,x,z);}
 function setCar(c,k,hide){const v=c.v;if(!hide){dummy.updateMatrix();const sl=v.cnt++;for(const m of v.meshes)m.setMatrixAt(sl,dummy.matrix);v.paint.setColorAt(sl,c.col);if(v.tail)v.tail.setColorAt(sl,c.brake?BRAKE_ON:BRAKE_OFF);if(v.trl)placeTrailer(c,v,sl);}
   if(beams.visible){if(hide){beams.setMatrixAt(k,hideM);flares.setMatrixAt(k,hideM);rflares.setMatrixAt(k,hideM);return;}
     const fxz=Math.sin(c.yaw),fzz=Math.cos(c.yaw);
@@ -4359,10 +4363,11 @@ function route0(a,b,lim,ok){const prev=new Map([[a,null]]),q=[a];let h=0;
 function pickDest(from,through){if(exitsCache.length&&(through||Math.random()<.28)){const e=exitsCache[Math.floor(Math.random()*exitsCache.length)];if(e!==from)return e;}
   const r=roadsCache;return r.length?r[Math.floor(Math.random()*r.length)]:null;}
 // place a car on a free spot (never on top of another car), out of view when possible
-function spawnCar(c,roads,onTile,force){const coach=c.v.id==='coach';c.back=0;for(let tries=0;tries<8;tries++){const fromEdge=exitsCache.length&&(coach||Math.random()<.35),a=fromEdge?exitsCache[Math.floor(Math.random()*exitsCache.length)]:roads[Math.floor(Math.random()*roads.length)],nb=roadNeighbors(a);if(!nb.length||a.ped)continue;
-    if(!force&&!fromEdge&&tileSeen(a)&&tries<7)continue;
+let hwRoads=[];const THRU_NO={...SVCV,coach:1,bus:1,jeepney:1,tricycle:1,motorcycle:1,kgarbage:1};
+function spawnCar(c,roads,onTile,force,hx){const coach=c.v.id==='coach';c.back=0;for(let tries=0;tries<8;tries++){const mid=hx&&!c.everShown&&hwRoads.length&&tries<6,fromEdge=hx?!mid:exitsCache.length&&(coach||Math.random()<.35),a=mid?hwRoads[Math.floor(Math.random()*hwRoads.length)]:hx?hx[Math.floor(Math.random()*hx.length)]:fromEdge?exitsCache[Math.floor(Math.random()*exitsCache.length)]:roads[Math.floor(Math.random()*roads.length)],nb=roadNeighbors(a);if(!nb.length||a.ped)continue;
+    if((mid||!force&&!fromEdge)&&tileSeen(a)&&tries<7)continue;
     let free=true;for(const o of onTile.get(key(a))||[]){if(o!==c&&Math.abs(o.p-.3)<.45){free=false;break;}}if(!free)continue;
-    const d=coach&&busTermRoads.length?busTermRoads[Math.floor(Math.random()*busTermRoads.length)]:pickDest(a,fromEdge&&Math.random()<.5),rt=d&&d!==a?(c.v.id==='truck'||c.v.id==='semi'?routeTruck(a,d):route(a,d)):null;
+    const d=hx?hx.filter(e=>e!==a)[Math.floor(Math.random()*(hx.length-1))]:coach&&busTermRoads.length?busTermRoads[Math.floor(Math.random()*busTermRoads.length)]:pickDest(a,fromEdge&&Math.random()<.5),rt=d&&d!==a?(c.v.id==='truck'||c.v.id==='semi'?routeTruck(a,d):route(a,d)):null;
     c.a=a;c.prev=a;c.b=rt&&rt.length>1?rt[1]:nb[Math.floor(Math.random()*nb.length)];c.route=rt&&rt.length>1?rt:null;c.ri=0;c.done=false;c.p=fromEdge?.05:.5;c.bsSp=a;c.bsK=null;c.bsT=0;c.cur=fromEdge?c.sp*.8:0;c.lane=Math.random()<.5?0:1;c.offC=null;
     (onTile.get(key(a))||onTile.set(key(a),[]).get(key(a))).push(c);return true;}return false;}
 // called when a car reaches the next tile; returns false if the car leaves the map
@@ -4649,24 +4654,28 @@ function updateTermBuses(dt){if(!BUSV)BUSV=VTYPES.find(v=>v.id==='bus');
     if(BUSV.cnt<BUSV.n+TB_MAX)setCar(o,0,false);}}
 function updateCars(dt){
   updateLightsTL(dt);for(const v of VTYPES)v.cnt=0;
-  roadsT-=dt;if(roadsT<=0||!roadsCache.length){roadsCache=G.tiles.filter(t=>t.road&&owned(t));exitsCache=G.tiles.filter(t=>t.road&&isExit(t)&&roadNeighbors(t).length===1);pedRoads=roadsCache.filter(pedOK);bikeRoads=roadsCache.filter(bikeOK);busTermN=0;busTermRoads=[];for(const t of G.tiles)if(t.b&&t.b.kind==='bus'&&!t.b.uc&&t.ref==null){busTermN++;for(let i=0;i<(t.b.size||2);i++)for(const[dx,dz]of[[i,-1],[i,t.b.size||2],[-1,i],[t.b.size||2,i]]){const n=T(t.x+dx,t.z+dz);if(n&&n.road&&n.rt!=='h')busTermRoads.push(n);}}
+  roadsT-=dt;if(roadsT<=0||!roadsCache.length){roadsCache=G.tiles.filter(t=>t.road&&owned(t));exitsCache=G.tiles.filter(t=>t.road&&isExit(t)&&roadNeighbors(t).length===1);pedRoads=roadsCache.filter(pedOK);hwRoads=G.tiles.filter(t=>t.road&&t.rt==='h'&&!t.ix);bikeRoads=roadsCache.filter(bikeOK);busTermN=0;busTermRoads=[];for(const t of G.tiles)if(t.b&&t.b.kind==='bus'&&!t.b.uc&&t.ref==null){busTermN++;for(let i=0;i<(t.b.size||2);i++)for(const[dx,dz]of[[i,-1],[i,t.b.size||2],[-1,i],[t.b.size||2,i]]){const n=T(t.x+dx,t.z+dz);if(n&&n.road&&n.rt!=='h')busTermRoads.push(n);}}
     tourRoads=pedRoads.filter(t=>{for(const[dx,dz]of[[0,-1],[1,0],[0,1],[-1,0]]){let n=T(t.x+dx,t.z+dz);if(n&&n.ref!=null)n=G.tiles[n.ref];if(n&&n.b&&n.b.kind&&!n.b.uc&&(SERV[n.b.kind].special||SERV[n.b.kind].tour||['hotel','train','airport','ferry','cruise','cablecar','museum'].includes(n.b.kind)))return true;}return false;});roadsT=.5;}
   const roads=roadsCache;
-  const active=roads.length?Math.min(CARS,Math.floor(10+stats.pop/22)):0;window.MBCARS=active;
+  const active=roads.length?Math.min(CITY_CARS,Math.floor(10+stats.pop/22)):0;window.MBCARS=active;
+  // through traffic: whatever the city's size, a steady stream of outside cars and lorries drives the expressway from one
+  // map edge to another (CS-style), using cars the city itself is not using
+  const hwEx=exitsCache.filter(t=>t.rt==='h'),TH=hwEx.length>=2?Math.min(gfxQ==='low'?80:160,Math.round(hwRoads.length/2)):0;let thN=0;
   // index active cars by the tile they are on (for car-following across tile boundaries)
   const onTile=new Map();_CM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);_CF.setFromProjectionMatrix(_CM);
-  for(let k=0;k<active;k++){const c=cars[k];if(!c.a||!c.b||!c.a.road)continue;const kk=key(c.a);(onTile.get(kk)||onTile.set(kk,[]).get(kk)).push(c);}
+  for(let k=0;k<CARS;k++){const c=cars[k];if(k>=active&&!c.thru&&!c.line&&!c.emerg)continue;if(!c.a||!c.b||!c.a.road)continue;const kk=key(c.a);(onTile.get(kk)||onTile.set(kk,[]).get(kk)).push(c);}
   // cyclists and scooter riders who share the carriageway (streets without a bike lane)
   const riders=new Map();for(const o of peds)if(o.shown&&o.a&&(o.kind==='bike'||o.kind==='scoot')&&!o.a.bk&&rtOf(o.a).lanes<2){const kk=key(o.a);(riders.get(kk)||riders.set(kk,[]).get(kk)).push(o);}carsOnTile=onTile;
   for(let k=0;k<CARS;k++){const c=cars[k];
     if(SVCV[c.v.id]&&!c.emerg&&!(c.v.id==='police'&&c.i<EMS_PATROL)){if(c.a||c.shown!==false){setCar(c,k,true);c.shown=false;}c.a=null;c.route=null;continue;}
-    if(k>=active&&!c.line&&!c.emerg&&!SVCV[c.v.id]){if(c.a||c.shown!==false){setCar(c,k,true);c.shown=false;}c.a=null;continue;}
+    {const th=k>=active&&!c.line&&!c.emerg&&!THRU_NO[c.v.id]&&thN<TH&&(c.thru||!c.a);if(th)thN++;else if(c.thru&&k>=active){c.thru=false;if(c.a||c.shown!==false){setCar(c,k,true);c.shown=false;}c.a=null;continue;}c.thru=th;}
+    if(k>=active&&!c.thru&&!c.line&&!c.emerg&&!SVCV[c.v.id]){if(c.a||c.shown!==false){setCar(c,k,true);c.shown=false;}c.a=null;continue;}
     if(c.v.id==='bus'&&!c.line){if(c.a||c.shown!==false){setCar(c,k,true);c.shown=false;}c.a=null;continue;}
     // cabs: a couple from out of town, more for every taxi depot in the city
     if(c.v.id==='coach'&&(!busTermRoads.length||!exitsCache.length||c.i>=2*busTermN)){if(c.a||c.shown!==false){setCar(c,k,true);c.shown=false;}c.a=null;continue;}
-    if(c.v.id==='taxi'&&c.i>=2+5*(stats.nTx||0)){if(c.a||c.shown!==false){setCar(c,k,true);c.shown=false;}c.a=null;continue;}
+    if(c.v.id==='taxi'&&!c.thru&&c.i>=2+5*(stats.nTx||0)){if(c.a||c.shown!==false){setCar(c,k,true);c.shown=false;}c.a=null;continue;}
     if(c.line&&(!c.a||!c.a.road||!c.b||!c.b.road)){lineEnd(c,false);if(c.shown!==false)setCar(c,k,true);c.shown=false;c.a=null;continue;}
-    if(!c.a||!c.a.road||!c.b||!c.b.road||(c.prev&&!c.prev.road)){if(!spawnCar(c,roads,onTile,k<active*.5&&!c.everShown)){if(c.shown!==false)setCar(c,k,true);c.shown=false;c.a=null;continue;}}c.everShown=true;
+    if(!c.a||!c.a.road||!c.b||!c.b.road||(c.prev&&!c.prev.road)){if(!spawnCar(c,roads,onTile,k<active*.5&&!c.everShown,c.thru?hwEx:null)){if(c.shown!==false)setCar(c,k,true);c.shown=false;c.a=null;continue;}}c.everShown=true;
     c.shown=true;if(c.cur==null)c.cur=c.sp*.6;
     // distance (in tile units along the path) to the nearest car ahead in the same lane
     let lead=9,leadL=0;const mlA=rtOf(c.a).lanes>1,mlB=rtOf(c.b).lanes>1,merge=mlA&&!mlB&&c.p>.4;
@@ -4720,7 +4729,7 @@ function updateCars(dt){
     else if(c._clA===c.a&&c._cl)step/=clamp(c._cl,c._clS?.03:.3,6);
     else if((c.a.ix==='ichg'||c.a.ix==='round')&&c.b&&c.prev&&c.b!==c.prev&&c.prev!==c.a){if(c._plA!==c.a||c._plB!==c.b){c._plA=c.a;c._plB=c.b;c._pl=c.a.ix==='ichg'?ichgLen(c.a,c.prev,c.b,c.offC):1.4;}step/=clamp(c._pl,.5,6);}
     c.p+=step;
-    if(c.p>=1){c.p=c.p-1>.3?0:c.p-1;c.prev=c.a;c.a=c.b;c.bsK=null;c.bsT=0;c.sgK=null;c.sgT=0;if(!nextHop(c)){if(c.line)lineEnd(c,true);setCar(c,k,true);c.shown=false;c.a=null;c.route=null;continue;}}
+    if(c.p>=1){c.p=c.p-1>.3?0:c.p-1;c.pp2=c.prev;c.prev=c.a;c.a=c.b;c.bsK=null;c.bsT=0;c.sgK=null;c.sgT=0;if(!nextHop(c)){if(c.line)lineEnd(c,true);setCar(c,k,true);c.shown=false;c.a=null;c.route=null;continue;}}
     let lo=laneOff(c.a,c.lane||0);if(c.pre&&c.pre.ex&&c.a.rt==='h'&&c.b&&c.b!==c.pre.J&&roadNeighbors(c.pre.J).includes(c.b)){const u=clamp((c.p-.15)/.7,0,1);lo+=(RL-lo)*u*u*(3-2*u);}if(c.emerg==='work')lo=Math.max(lo,rtOf(c.a).cw-.05);if(c.v.id==='bus'&&c.a.bs&&c.b!==c.prev&&c.bsK!==c.a)lo=Math.max(lo,rtOf(c.a).cw-.055);if(c.offC==null)c.offC=lo;c.offC+=(lo-c.offC)*Math.min(1,dt*2.6);
     if(c.a.road)TRAF[key(c.a)]+=dt*(c.cur<c.sp*.35?3:1);
     _pcar=c;const pp=pathAt(c.a,c.prev,c.b,c.p,c.offC),y=surfY(c.a,pp.x,pp.z);_pcar=null;_ppH=null;
@@ -7602,7 +7611,7 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
 G=null;
 showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
-window.MB={VT:VTYPES,GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
+window.MB={VT:VTYPES,wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
 }
 </script>
