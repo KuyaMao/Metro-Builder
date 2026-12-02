@@ -314,9 +314,12 @@ try{const d=localStorage.getItem('metrob');if(d){const j=JSON.parse(d),M=['Jan',
 <script src="modelpack.js"></script>
 <script>
 {
-const N = 288, FLOOR = 0.13;
+const N = 384, FLOOR = 0.13;
+// the hand-drawn layouts (city maps, the outside links' bends, the landscape noise) were drawn for a 288-tile map; on the larger
+// map they sit in the middle, MD tiles in from each edge, and their rivers and shores carry on out to the new edges
+const MD=(N-288)/2;
 // city limits: the map is split into 4×4 plots of 24×24 tiles; a city starts with the middle 2×2 and buys the rest
-const PLOT=24,NP=N/PLOT,OFF=(N-48)/2,START_OWN=[(NP/2-1)*NP+NP/2-1,(NP/2-1)*NP+NP/2,(NP/2)*NP+NP/2-1,(NP/2)*NP+NP/2];
+const PLOT=24,NP=N/PLOT,OFF=(N-48)/2,OFF0=120,NM=N,START_OWN=[(NP/2-1)*NP+NP/2-1,(NP/2-1)*NP+NP/2,(NP/2)*NP+NP/2-1,(NP/2)*NP+NP/2];
 const $ = id => document.getElementById(id);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const rnd = (a,b)=>a+Math.random()*(b-a);
@@ -492,7 +495,7 @@ const COLORS = ['#e9e4d8','#c9b79c','#b5524a','#4f6d8a','#8fb8c9','#6e8f63','#e0
 /* ---------- state ---------- */
 let G = null; // game state
 // the sea along the south edge of the map: the river runs into it
-const seaZ0=x=>N-17+2.2*Math.sin(x*.085)+1.3*Math.sin(x*.21+1.3),curMap=()=>(G&&G.map)||MAPT,seaZ=x=>{const C=CAPS[curMap()];return C?capCoast(C,x):seaZ0(x);},isSeaXZ=(x,z)=>{const C=CAPS[curMap()];return C?z>=capCoast(C,x)&&!capLand(C,x,z):z>=seaZ0(x);},isBeachXZ=(x,z)=>!isSeaXZ(x,z)&&z>=seaZ(x)-2.4&&!(CAPS[curMap()]&&capLand(CAPS[curMap()],x,z));
+const seaZ0=x=>N-17+2.2*Math.sin((x-MD)*.085)+1.3*Math.sin((x-MD)*.21+1.3),curMap=()=>(G&&G.map)||MAPT,seaZ=x=>{const C=CAPS[curMap()];return C?capCoast(C,x):seaZ0(x);},isSeaXZ=(x,z)=>{const C=CAPS[curMap()];return C?z>=capCoast(C,x)&&!capLand(C,x,z):z>=seaZ0(x);},isBeachXZ=(x,z)=>!isSeaXZ(x,z)&&z>=seaZ(x)-2.4&&!(CAPS[curMap()]&&capLand(CAPS[curMap()],x,z));
 const SEA_W=N/2-17.5;
 /* map types (chosen on the main menu): where the inland water and the forests are. The coast, the expressway and the railway are on every map */
 const MAPS={river:['River valley','A river runs north to south past the city, with three lakes'],lakes:['Lake district','No river: many lakes and ponds to build around'],delta:['Twin rivers','Two rivers cut the land into strips: plan your bridges'],plains:['Open plains','Flat farmland with few trees and no inland water: easy to build'],forest:['Forest','Thick woods everywhere and a narrow creek']};
@@ -547,25 +550,32 @@ const CAPS={
     dists:[['Downtown Dubai',136,96],['Business Bay',150,62],['DIFC',176,108],['Al Wasl',104,152],['Jumeirah',128,186],['Al Satwa',168,160],['Al Quoz',40,84],['Za\'abeel',206,80],['Al Safa',76,130],['La Mer',186,206],['Jumeirah Bay',126,220],['The Palm',70,236],['Al Jaddaf',250,60],['Port Rashid',268,186],['Al Barsha',20,120]],
     roads:[[44,176,270,176,'a'],[40,192,280,192,'b']]}};
 for(const k in CAPS)MAPS[k]=[CAPS[k].name,CAPS[k].d];
-function capCoast(C,x){const P=C.coast;if(x<=P[0][0])return P[0][1];for(let i=0;i<P.length-1;i++){const[a,za]=P[i],[b,zb]=P[i+1];if(x<=b){const u=(x-a)/(b-a||1);return za+(zb-za)*u*u*(3-2*u)+1.2*Math.sin(x*.19+za);}}return P[P.length-1][1];}
+for(const k in CAPS){const C=CAPS[k],E=MD+3,far=v=>v<=0?-E:v>=288?288+E:v;
+  // a river that leaves the drawn area keeps going the way it was flowing, past the new edge
+  for(const R of C.rivers||[]){const P=R.p;for(const end of[0,1]){const a=end?P[P.length-1]:P[0],b=end?P[P.length-2]:P[1];if(!(a[0]<=24||a[0]>=264||a[1]<=24))continue;
+      const dx=a[0]-b[0],dz=a[1]-b[1],l=Math.hypot(dx,dz)||1,q=[a[0]+dx/l*(MD+60),a[1]+dz/l*(MD+60)];if(end)P.push(q);else P.unshift(q);}}
+  // land drawn up to the old edge (a far shore) reaches the new edge
+  for(const S of C.land||[]){if(S.p)S.p=S.p.map(([x,z])=>[far(x),far(z)]);if(S.r)S.r=[S.r[0]<=0?-E:S.r[0],S.r[1]>=288?288+E:S.r[1],S.r[2]<=0?-E:S.r[2],S.r[3]>=288?288+E:S.r[3]];}}
+function capCoast(C,x){return capCoast0(C,x-MD)+MD;}
+function capCoast0(C,x){const P=C.coast;if(x<=P[0][0])return P[0][1];for(let i=0;i<P.length-1;i++){const[a,za]=P[i],[b,zb]=P[i+1];if(x<=b){const u=(x-a)/(b-a||1);return za+(zb-za)*u*u*(3-2*u)+1.2*Math.sin(x*.19+za);}}return P[P.length-1][1];}
 const inPoly=(x,z,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,zi]=P[i],[xj,zj]=P[j];if((zi>z)!==(zj>z)&&x<(xj-xi)*(z-zi)/(zj-zi)+xi)c=!c;}return c;};
 function inShape(S,x,z){if(S.r)return x>=S.r[0]&&x<=S.r[1]&&z>=S.r[2]&&z<=S.r[3];if(S.e)return Math.hypot((x-S.e[0])/S.e[2],(z-S.e[1])/S.e[3])<=1;if(S.p)return inPoly(x+.5,z+.5,S.p);if(S.ring){const d=Math.hypot(x-S.ring[0],z-S.ring[1]);return d>=S.ring[2]&&d<=S.ring[3]&&z>S.ring[1];}return false;}
-function capLand(C,x,z){return(C.land||[]).some(S=>inShape(S,x,z));}
+function capLand(C,x,z){x-=MD;z-=MD;return(C.land||[]).some(S=>inShape(S,x,z));}
 function polyDist(x,z,P){let d=1e9;for(let i=0;i<P.length-1;i++){const[ax,az]=P[i],[bx,bz]=P[i+1],vx=bx-ax,vz=bz-az,l=vx*vx+vz*vz||1,u=clamp(((x-ax)*vx+(z-az)*vz)/l,0,1);d=Math.min(d,Math.hypot(x-ax-vx*u,z-az-vz*u));}return d;}
-function capTile(C,x,z){const water=(C.rivers||[]).some(R=>polyDist(x,z,R.p)<=R.w)||(C.lakes||[]).some(S=>inShape(S,x,z))||(C.moat&&(()=>{const[a,b,c,d]=C.moat.r;const o=x>=a-1&&x<=b+1&&z>=c-1&&z<=d+1,i=x>=a+1&&x<=b-1&&z>=c+1&&z<=d-1;return o&&!i;})());
-  if(isSeaXZ(x,z))return{x,z,water:true,road:false,zone:null,b:null,tree:false,ref:null};
-  if(isBeachXZ(x,z)&&!water)return{x,z,water:false,road:false,zone:null,b:null,tree:false,ref:null};
-  const pk=(C.parks||[]).find(S=>inShape(S,x,z));return{x,z,water,road:false,zone:null,b:null,tree:!water&&Math.random()<(pk?(pk.d||.55):C.tree),ref:null};}
+function capTile(C,xm,zm){const x=xm-MD,z=zm-MD,water=(C.rivers||[]).some(R=>polyDist(x,z,R.p)<=R.w)||(C.lakes||[]).some(S=>inShape(S,x,z))||(C.moat&&(()=>{const[a,b,c,d]=C.moat.r;const o=x>=a-1&&x<=b+1&&z>=c-1&&z<=d+1,i=x>=a+1&&x<=b-1&&z>=c+1&&z<=d-1;return o&&!i;})());
+  if(isSeaXZ(xm,zm))return{x:xm,z:zm,water:true,road:false,zone:null,b:null,tree:false,ref:null};
+  if(isBeachXZ(xm,zm)&&!water)return{x:xm,z:zm,water:false,road:false,zone:null,b:null,tree:false,ref:null};
+  const pk=(C.parks||[]).find(S=>inShape(S,x,z));return{x:xm,z:zm,water,road:false,zone:null,b:null,tree:!water&&Math.random()<(pk?(pk.d||.55):C.tree),ref:null};}
 // the city's main avenues laid out at the start (axis-aligned stretches; each stops short of the expressway and the railway), and its district names
 function capSetup(C){const own=G.own;G.own=null;
-  for(const[x0,z0,x1,z1,rt]of C.roads||[]){const dx=Math.sign(x1-x0),dz=Math.sign(z1-z0),n=Math.max(Math.abs(x1-x0),Math.abs(z1-z0));
+  for(let[x0,z0,x1,z1,rt]of C.roads||[]){x0+=MD;z0+=MD;x1+=MD;z1+=MD;const dx=Math.sign(x1-x0),dz=Math.sign(z1-z0),n=Math.max(Math.abs(x1-x0),Math.abs(z1-z0));
     for(let i=0;i<=n;i++){const t=T(x0+dx*i,z0+dz*i);if(!t||t.rail||t.rca||t.rcov||(t.road&&t.rt==='h')||isSeaXZ(t.x,t.z))continue;const nb=[[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>T(t.x+a,t.z+b));if(nb.some(q=>q&&((q.road&&q.rt==='h')||q.rail)))continue;
       t.road=true;t.rt=rt;t.sw='b';t.bk=false;t.tree=false;t.zone=null;}}
   G.own=own;G.dists={};const ids=[];(C.dists||[]).forEach(([name],i)=>{const id=i+1;G.dists[id]={name,col:DIST_COLS[i%DIST_COLS.length],pol:{}};ids.push(id);});
-  for(const t of G.tiles){if(t.water)continue;let best=0,bd=26;(C.dists||[]).forEach(([,x,z],i)=>{const d=Math.hypot(t.x-x,t.z-z);if(d<bd){bd=d;best=ids[i];}});if(best)t.dt=best;}
+  for(const t of G.tiles){if(t.water)continue;let best=0,bd=26;(C.dists||[]).forEach(([,x,z],i)=>{const d=Math.hypot(t.x-x-MD,t.z-z-MD);if(d<bd){bd=d;best=ids[i];}});if(best)t.dt=best;}
   distLabelsDirty=true;}
 let MAPT=(()=>{try{const m=localStorage.getItem('metrob_map');return MAPS[m]?m:'river';}catch(e){return 'river';}})();
-function genTile(x,z){if(CAPS[MAPT])return capTile(CAPS[MAPT],x,z);const rx=OFF+48*.78+Math.sin((z-OFF)*.16)*3.5,lx=x-OFF+24,lz=z-OFF+24,lk=Math.hypot((lx-11)/7.5,(lz-13)/5.5)+Math.sin(lx*.9+lz*.7)*.12,
+function genTile(xm,zm){if(CAPS[MAPT])return capTile(CAPS[MAPT],xm,zm);const x=xm-MD,z=zm-MD,OFF=OFF0,N=288;const rx=OFF+48*.78+Math.sin((z-OFF)*.16)*3.5,lx=x-OFF+24,lz=z-OFF+24,lk=Math.hypot((lx-11)/7.5,(lz-13)/5.5)+Math.sin(lx*.9+lz*.7)*.12,
     l2=Math.hypot((x-OFF-78)/10,(z-OFF-74)/7)+Math.sin(x*.7-z*.5)*.1,l3=Math.hypot((x-OFF+30)/4.5,(z-OFF-66)/3.5)+Math.sin(x*1.3+z)*.1,
     l4=Math.hypot((x-OFF-40)/6,(z-OFF+40)/4.5)+Math.sin(x*.8+z*.6)*.12,l5=Math.hypot((x-OFF-90)/5,(z-OFF-10)/7)+Math.sin(x*.5-z*.9)*.12,l6=Math.hypot((x-OFF+50)/7,(z-OFF-20)/5)+Math.sin(x*.6+z*.4)*.12,l7=Math.hypot((x-OFF-32)/4.5,(z-OFF-37)/3.2)+Math.sin(x+z*.8)*.1,l8=Math.hypot((x-OFF-9)/3.4,(z-OFF-8)/2.6)+Math.sin(x*.9-z)*.1,
     rx2=OFF-14+Math.sin((z-OFF)*.12+1)*4,
@@ -574,10 +584,10 @@ function genTile(x,z){if(CAPS[MAPT])return capTile(CAPS[MAPT],x,z);const rx=OFF+
   // beyond the starting land, the wider region: lakes and forests scattered the way a real landscape has them (value noise, the same for every game on a map type)
   const cd=Math.max(Math.abs(x-N/2),Math.abs(z-N/2)),far=clamp((cd-40)/20,0,1);let lake=false,forest=0;
   if(far>0){const lt={lakes:.62,river:.7,delta:.72,forest:.71,plains:.8}[MAPT]||.7,n=fbm(x/34,z/34,1)+.25*fbm(x/9,z/9,2)-.125;
-    lake=n>lt+(1-far)*.2&&Math.abs(z-routeZ(HW_RT,Math.floor(N/2),x))>4&&Math.abs(z-routeZ(RL_RT,RAIL_Z,x))>4;const f=fbm(x/22,z/22,3);forest=far*clamp((f-.5)*4,0,1)*(MAPT==='plains'?.4:MAPT==='forest'?1:.8);}
+    lake=n>lt+(1-far)*.2&&Math.abs(zm-routeZ(HW_RT,Math.floor(NM/2),xm))>4&&Math.abs(zm-routeZ(RL_RT,RAIL_Z,xm))>4;const f=fbm(x/22,z/22,3);forest=far*clamp((f-.5)*4,0,1)*(MAPT==='plains'?.4:MAPT==='forest'?1:.8);}
   const W2=water||lake;
-  if(isSeaXZ(x,z))return{x,z,water:true,road:false,zone:null,b:null,tree:false,ref:null};if(isBeachXZ(x,z)&&!W2)return{x,z,water:false,road:false,zone:null,b:null,tree:false,ref:null};
-  return{x,z,water:W2,road:false,zone:null,b:null,tree:!W2&&Math.random()<(0.18+wild+forest*.6+(MAPT==='plains'?.05:.25)*Math.max(0,Math.sin(x*0.3+z*0.2))),ref:null};}
+  if(isSeaXZ(xm,zm))return{x:xm,z:zm,water:true,road:false,zone:null,b:null,tree:false,ref:null};if(isBeachXZ(xm,zm)&&!W2)return{x:xm,z:zm,water:false,road:false,zone:null,b:null,tree:false,ref:null};
+  return{x:xm,z:zm,water:W2,road:false,zone:null,b:null,tree:!W2&&Math.random()<(0.18+wild+forest*.6+(MAPT==='plains'?.05:.25)*Math.max(0,Math.sin(x*0.3+z*0.2))),ref:null};}
 // smooth value noise in [0,1], a few octaves; deterministic per map type
 function vnoise(x,z,s){const h=(i,j)=>{let n=(i*374761393+j*668265263+s*1442695041+(MAPT.length*97))|0;n=(n^(n>>>13))*1274126177|0;return((n^(n>>>16))>>>0)/4294967296;},
   ix=Math.floor(x),iz=Math.floor(z),fx=x-ix,fz=z-iz,ux=fx*fx*(3-2*fx),uz=fz*fz*(3-2*fz),a=h(ix,iz),b=h(ix+1,iz),c=h(ix,iz+1),d=h(ix+1,iz+1);return a+(b-a)*ux+(c-a)*uz+(a-b-c+d)*ux*uz;}
@@ -593,7 +603,7 @@ function newGame(mode){
 const RAIL_Z=OFF-1;
 // the outside links do not run dead straight: like real approach roads they bend through the countryside and run straight through the city's own land
 // [x, z offset] nodes; between two nodes at the same offset the line is straight, otherwise it is one smooth S-bend
-const HW_RT=[[0,12],[10,12],[44,-4],[64,-4],[98,0],[190,0],[224,9],[244,9],[276,-5],[N-1,-5]],RL_RT=[[0,-14],[12,-14],[46,-3],[66,-3],[98,0],[190,0],[222,-6],[240,-6],[272,-16],[N-1,-16]];
+const HW_RT=[[0,12],[10+MD,12],[44+MD,-4],[64+MD,-4],[98+MD,0],[190+MD,0],[224+MD,9],[244+MD,9],[276+MD,-5],[N-1,-5]],RL_RT=[[0,-14],[12+MD,-14],[46+MD,-3],[66+MD,-3],[98+MD,0],[190+MD,0],[222+MD,-6],[240+MD,-6],[272+MD,-16],[N-1,-16]];
 function routeZ(R,base,x){for(let i=0;i<R.length-1;i++){const[a,da]=R[i],[b,db]=R[i+1];if(x>=a&&x<=b){const u=(x-a)/(b-a||1);return base+da+(db-da)*u*u*(3-2*u);}}return base;}
 function sBend(A,B){const ax=wx(A.x),az=wx(A.z),bx=wx(B.x),bz=wx(B.z),k=(bx-ax-1)*.42;return[[ax+.5,az],[ax+.5+k,az],[bx-.5-k,bz],[bx-.5,bz]];}
 function buildHwRoute(){const H=Math.floor(N/2),own=G.own,mo=G.money,to=tool,re=roadElev;G.own=null;G.money=1e12;tool='highway';roadElev=0;
@@ -683,11 +693,11 @@ farTex.repeat.set(GROUND_W/90,GROUND_W/90);
 let farGround=null;
 {const h=GI/2-.5,W=GROUND_W/2,q=(x0,z0,x1,z1)=>{const g=new THREE.PlaneGeometry(x1-x0,z1-z0).rotateX(-Math.PI/2).translate((x0+x1)/2,-.06,(z0+z1)/2),uv=g.attributes.uv,p=g.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,p.getX(i)/90,-p.getZ(i)/90);return g;};
   const g=mergeG([[q(-W,-W,W,-h),0xffffff],[q(-W,-h,-h,SEA_W),0xffffff],[q(h,-h,W,SEA_W),0xffffff]]);farTex.repeat.set(1,1);
-  farGround=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:0x82a868,map:farTex,vertexColors:true}));scene.add(farGround);}
+  farGround=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:0x6a8f52,map:farTex,vertexColors:true}));scene.add(farGround);}
 ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
 // holes in the ground where an underpass cuts below it (rectangles in world x/z, updated with the road network)
 // openings in the ground over lowered roads (open cuttings, tunnel mouths): a mask texture the ground shader discards through
-const HM_R=8,hmCv=document.createElement('canvas');hmCv.width=hmCv.height=N*HM_R;const hmCtx=hmCv.getContext('2d'),hmTex=new THREE.CanvasTexture(hmCv);hmTex.flipY=false;hmTex.generateMipmaps=false;hmTex.minFilter=hmTex.magFilter=THREE.LinearFilter;
+const HM_R=6,hmCv=document.createElement('canvas');hmCv.width=hmCv.height=N*HM_R;const hmCtx=hmCv.getContext('2d'),hmTex=new THREE.CanvasTexture(hmCv);hmTex.flipY=false;hmTex.generateMipmaps=false;hmTex.minFilter=hmTex.magFilter=THREE.LinearFilter;
 const GHOLE={map:{value:hmTex},n:{value:0}};let holesDirty=false;
 const SEAU={uSeaPF:{value:0},uSeaG:{value:new THREE.Color(1,1,1)},uSeaGF:{value:0},uSeaT:{value:new THREE.Color(1,1,1)},uSeaTF:{value:0}};
 ground.material._obc0=sh=>{sh.uniforms.uHoleMap=GHOLE.map;sh.uniforms.uNH=GHOLE.n;sh.uniforms.uSeaG=SEAU.uSeaG;sh.uniforms.uSeaGF=SEAU.uSeaGF;sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSeaG;uniform float uSeaGF;').replace('#include <map_fragment>','#include <map_fragment>\n  diffuseColor.rgb=mix(diffuseColor.rgb,uSeaG*(.75+.5*dot(diffuseColor.rgb,vec3(.33))),uSeaGF);');
@@ -746,10 +756,10 @@ let OUTW=[],outWKey='';
 function outWCompute(){OUTW=[];if(!G)return;const seaRow=SEA_W+N/2-3,rows=[['W',i=>T(0,i)],['E',i=>T(N-1,i)],['N',i=>T(i,0)]];
   for(const[side,f]of rows){let st=-1;for(let i=0;i<=N;i++){const w=i<N&&f(i)&&f(i).water;if(w&&st<0)st=i;if(!w&&st>=0){const e=i-1,w0=e-st+1,s0=st;st=-1;
     // water that runs into the open sea in the south corner is a bay or coast: it carries on outside as open sea
-    if(side!=='N'&&e>=seaRow){const c=(s0+N+12)/2,ph=(s0*1.37+side.charCodeAt(0))%6.283;OUTW.push({side,c,w0:N+12-s0,ph,A:4,L:90,lake:false,sea:true});continue;}
+    if(side!=='N'&&e>=seaRow){const c=(s0+N+12)/2,ph=(s0*1.37+side.charCodeAt(0))%6.283;OUTW.push({side,c,w0:N+12-s0,ph,A:4,L:OUT_FAR,lake:false,sea:true});continue;}
     // a channel that would run along the expressway or the intercity railway outside the map is kept short
     const c=(s0+e+1)/2,ph=(c*1.37+side.charCodeAt(0))%6.283,nearLine=side!=='N'&&[N/2,OFF-1+.5].some(r=>Math.abs(c-r)<w0/2+6);
-    OUTW.push({side,c,w0,ph,A:Math.min(5,1+w0*.25),L:nearLine?Math.max(3,w0*.6):90,lake:w0>16});}}}}
+    OUTW.push({side,c,w0,ph,A:Math.min(5,1+w0*.25),L:nearLine?Math.max(3,w0*.6):OUT_FAR,lake:w0>16});}}}}
 // centre offset and half width of a channel at a distance d (tiles) from the map edge
 function outWShape(o,d){const sm=v=>v<=0?0:v>=1?1:v*v*(3-2*v);const cen=o.c+o.A*sm(d/14)*Math.sin(d*.07+o.ph)+o.A*.5*sm(d/20)*Math.sin(d*.023+o.ph*1.7);
   let hw=o.w0/2+Math.min(o.w0*.05,3)*sm(d/10)*Math.sin(d*.11+o.ph*2.3);if(o.lake)hw*=1-(1-Math.max(.3,6/o.w0))*sm(d/(o.w0*1.4));
@@ -802,24 +812,27 @@ function buildShore(){shoreDirty=false;if(shoreG){scene.remove(shoreG);shoreG.tr
     g.setAttribute('position',new THREE.BufferAttribute(pa,3));const uv=new Float32Array(pa.length/3*2);for(let k=0,m=0;k<pa.length;k+=3,m+=2){uv[m]=pa[k]*.6;uv[m+1]=-pa[k+2]*.6;}g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
     const nr=new Float32Array(pa.length);for(let k=1;k<nr.length;k+=3)nr[k]=1;g.setAttribute('normal',new THREE.BufferAttribute(nr,3));return g;};
   const cont=mkCont(F,nx,nz,x0-N/2,z0-N/2,1/Rs);
-  shoreG=new THREE.Group();const layers=(F,FS,cont,wy)=>{const cut=(A)=>{const o=new Float32Array(A.length);for(let k=0;k<A.length;k++){const f=F[k];if(f<=.62){o[k]=A[k];continue;}const q=f>=.92?1:(f-.62)/.3;o[k]=A[k]*(1-q*q*(3-2*q));}return o;},cF=cut(F),cFS=cut(FS);
+  shoreG=new THREE.Group();const layers=(F,FS,cont,wy,lite)=>{const cut=(A)=>{const o=new Float32Array(A.length);for(let k=0;k<A.length;k++){const f=F[k];if(f<=.62){o[k]=A[k];continue;}const q=f>=.92?1:(f-.62)/.3;o[k]=A[k]*(1-q*q*(3-2*q));}return o;},cF=cut(F),cFS=cut(FS);
   const sUV=g=>{g.attributes.uv.array.forEach((v,k,a)=>a[k]=v/.6*1.2);return g;};
-  const edge=new THREE.Mesh(sUV(cont(cFS,.07,.0058,.56)),sandEdgeMat);edge.receiveShadow=true;edge.renderOrder=1;shoreG.add(edge);
+  if(!lite){const edge=new THREE.Mesh(sUV(cont(cFS,.07,.0058,.56)),sandEdgeMat);edge.receiveShadow=true;edge.renderOrder=1;shoreG.add(edge);}
   const sand=new THREE.Mesh(sUV(cont(cFS,.16,.0062,.56)),sandMat);sand.receiveShadow=true;shoreG.add(sand);
   // wet sand at the waterline, a thin line of foam, then the water itself
-  for(const[lv,y]of[[.25,.0063],[.29,.00635],[.33,.0064],[.37,.00645],[.41,.0065],[.45,.00655]]){const wetM=new THREE.Mesh(sUV(cont(cF,lv,y,.56)),wetSandMat);wetM.receiveShadow=true;wetM.renderOrder=1;shoreG.add(wetM);}   // three see-through layers: the sand darkens gradually towards the water
-  const foam=new THREE.Mesh(cont(F,.49,.0069,.53),foamMat);foam.renderOrder=2;shoreG.add(foam);
+  if(!lite)for(const[lv,y]of[[.25,.0063],[.29,.00635],[.33,.0064],[.37,.00645],[.41,.0065],[.45,.00655]]){const wetM=new THREE.Mesh(sUV(cont(cF,lv,y,.56)),wetSandMat);wetM.receiveShadow=true;wetM.renderOrder=1;shoreG.add(wetM);}   // three see-through layers: the sand darkens gradually towards the water
+  if(!lite){const foam=new THREE.Mesh(cont(F,.49,.0069,.53),foamMat);foam.renderOrder=2;shoreG.add(foam);}
   const wm=new THREE.Mesh(cont(F,.5,wy),waterMatW);wm.receiveShadow=true;shoreG.add(wm);};
   layers(F,FS,cont,.0072);
   // the channels outside the map: the same layers (sand, wet sand, foam, water) from a field built from the channel's shape
-  for(const o of OUTW){const q=.25,hwM=o.w0/2*1.12+o.A*1.6+5,Lm=o.L+2;let ux0,ux1,vz0,vz1;
-    if(o.side==='W'){ux0=-Lm;ux1=0;vz0=o.c-hwM;vz1=o.c+hwM;}else if(o.side==='E'){ux0=N;ux1=N+Lm;vz0=o.c-hwM;vz1=o.c+hwM;}else{ux0=o.c-hwM;ux1=o.c+hwM;vz0=-Lm;vz1=0;}
-    const sx=Math.round((ux1-ux0)/q)+1,sz=Math.round((vz1-vz0)/q)+1,Fo=new Float32Array(sx*sz),FSo=new Float32Array(sx*sz);
-    for(let j=0;j<sz;j++)for(let i=0;i<sx;i++){const u=ux0+i*q,v=vz0+j*q;let k;
-      // at the map edge itself the value is taken just outside, so the channel meets the water inside without a seam
-      const uu=o.side==='W'?Math.min(u,-.01):o.side==='E'?Math.max(u,N+.01):u,vv=o.side==='N'?Math.min(v,-.01):v;k=outWDepth(uu,vv);
-      Fo[j*sx+i]=clamp(.5+k/2.4,0,1);FSo[j*sx+i]=clamp(.5+(k+.35)/3,0,1);}
-    layers(Fo,FSo,mkCont(Fo,sx,sz,ux0-N/2,vz0-N/2,q),.0071);}
+  // fine next to the map (where it meets the water inside), coarser further out, plain sand and water towards the horizon
+  for(const o of OUTW){const hwM=o.w0/2*1.12+o.A*1.6+5,Lm=o.L+2,near=OUTW.filter(c=>c.side===o.side&&Math.abs(c.c-o.c)<c.w0/2+o.w0/2+14),
+      depth=(u,v)=>{let b=-99;for(const c of near){let d,l;if(c.side==='W'){d=-u;l=v;}else if(c.side==='E'){d=u-N;l=v;}else{d=-v;l=u;}if(d>c.L+1)continue;const[cen,hw]=outWShape(c,d);const k=hw-Math.abs(l-cen);if(k>b)b=k;}return b;};
+    for(const[d0,d1,q,lite]of[[0,40,.25,0],[40,120,.5,0],[120,Lm,2,1]]){if(d0>=Lm)break;const e1=Math.min(d1,Lm);let ux0,ux1,vz0,vz1;
+      if(o.side==='W'){ux0=-e1;ux1=-d0;vz0=o.c-hwM;vz1=o.c+hwM;}else if(o.side==='E'){ux0=N+d0;ux1=N+e1;vz0=o.c-hwM;vz1=o.c+hwM;}else{ux0=o.c-hwM;ux1=o.c+hwM;vz0=-e1;vz1=-d0;}
+      const sx=Math.round((ux1-ux0)/q)+1,sz=Math.round((vz1-vz0)/q)+1,Fo=new Float32Array(sx*sz),FSo=new Float32Array(sx*sz);
+      for(let j=0;j<sz;j++)for(let i=0;i<sx;i++){const u=ux0+i*q,v=vz0+j*q;
+        // at the map edge itself the value is taken just outside, so the channel meets the water inside without a seam
+        const uu=o.side==='W'?Math.min(u,-.01):o.side==='E'?Math.max(u,N+.01):u,vv=o.side==='N'?Math.min(v,-.01):v,k=depth(uu,vv);
+        Fo[j*sx+i]=clamp(.5+k/2.4,0,1);FSo[j*sx+i]=clamp(.5+(k+.35)/3,0,1);}
+      layers(Fo,FSo,mkCont(Fo,sx,sz,ux0-N/2,vz0-N/2,q),.0071,lite);}}
   scene.add(shoreG);}
 const waterMatW=new THREE.MeshStandardMaterial({color:0x1d607c,roughness:.05,metalness:.2,envMapIntensity:.95,transparent:true,opacity:.92,normalMap:waterNorm,normalScale:new THREE.Vector2(.7,.7)});
 // the open sea past the map edge (world-space UVs so the ripples match the water tiles)
@@ -832,10 +845,12 @@ const TREEG_R=mergeG([[new THREE.CylinderGeometry(.022,.04,.32,7).translate(0,.1
   [new THREE.IcosahedronGeometry(.19,1).scale(1,.85,1).translate(0,.44,0),0xffffff],[new THREE.IcosahedronGeometry(.14,1).translate(.12,.38,.06),0xe8efe0],[new THREE.IcosahedronGeometry(.14,1).translate(-.11,.4,-.07),0xf2f2ea],
   [new THREE.IcosahedronGeometry(.12,1).translate(.02,.36,-.13),0xe2eadb],[new THREE.IcosahedronGeometry(.12,1).translate(-.05,.57,.05),0xffffff],[new THREE.IcosahedronGeometry(.1,0).translate(.09,.53,-.06),0xf6f6ee]]);
 const TREEG_P=mergeG([[new THREE.CylinderGeometry(.02,.036,.24,6).translate(0,.12,0),0x4e3828],[new THREE.ConeGeometry(.25,.3,9).translate(0,.27,0),0xdfe6da],[new THREE.ConeGeometry(.21,.27,9).translate(0,.4,0),0xf0f0ea],[new THREE.ConeGeometry(.16,.25,9).translate(0,.53,0),0xffffff],[new THREE.ConeGeometry(.1,.22,8).translate(0,.66,0),0xffffff]]);
-const treeMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9,flatShading:true}),pineMat=treeMat.clone();
+const treeMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9}),pineMat=treeMat.clone();
 // pines are evergreen: they only take snow, not autumn colours
 pineMat.onBeforeCompile=sh=>{sh.uniforms.uSeaT=SEAU.uSeaT;sh.uniforms.uSeaTF=SEAU.uSeaPF;sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSeaT;uniform float uSeaTF;').replace('#include <color_fragment>','#include <color_fragment>\n  if(vColor.g>vColor.r*1.08&&vColor.g>vColor.b)diffuseColor.rgb=mix(diffuseColor.rgb,uSeaT*(.55+1.1*vColor.g),uSeaTF);');};pineMat.customProgramCacheKey=()=>'pine';
 treeMat.onBeforeCompile=sh=>{sh.uniforms.uSeaT=SEAU.uSeaT;sh.uniforms.uSeaTF=SEAU.uSeaTF;sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSeaT;uniform float uSeaTF;').replace('#include <color_fragment>','#include <color_fragment>\n  if(vColor.g>vColor.r*1.08&&vColor.g>vColor.b)diffuseColor.rgb=mix(diffuseColor.rgb,uSeaT*(.55+1.1*vColor.g),uSeaTF);');};
+{const tv=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <color_vertex>','vColor=vec3(1.);\n#ifdef USE_COLOR\nvColor*=color;\n#endif\n#ifdef USE_INSTANCING_COLOR\n#ifdef USE_COLOR\nif(color.g>color.r*1.03)vColor*=instanceColor;else vColor*=mix(vec3(1.),instanceColor*2.4,.15);\n#else\nvColor*=instanceColor;\n#endif\n#endif');};
+  for(const M of[treeMat,pineMat]){const ob=M.onBeforeCompile;M.onBeforeCompile=sh=>{ob(sh);tv(sh);};M.customProgramCacheKey=()=>M===treeMat?'treeV':'pineV';}}
 // trees are split per plot so off-screen plots are skipped, and far plots use a low-poly tree
 const TREEG_RL=mergeG([[new THREE.CylinderGeometry(.03,.045,.3,4).translate(0,.15,0),0x6b4a2f],[new THREE.IcosahedronGeometry(.24,0).scale(1,.95,1).translate(0,.44,0),0xffffff]]);
 const TREEG_PL=mergeG([[new THREE.CylinderGeometry(.025,.04,.22,4).translate(0,.11,0),0x5d4030],[new THREE.ConeGeometry(.23,.62,6).translate(0,.42,0),0xffffff]]);
@@ -843,10 +858,59 @@ const TREEG_RF=new THREE.OctahedronGeometry(.25,0).scale(1,.95,1).translate(0,.4
 // pines sized to match the realistic broadleaf trees
 for(const g of[TREEG_P,TREEG_PL,TREEG_PF])g.scale(.62,.62,.62);
 for(const g of[TREEG_RF,TREEG_PF]){const n=g.attributes.position.count,c=new Float32Array(n*3).fill(1);g.setAttribute('color',new THREE.BufferAttribute(c,3));}
+/* ---------- tree species: built from irregular, randomly lumpy shapes so no two kinds (and no two trees) look alike ----------
+   Canopy vertices are tinted green (they take each tree's own leaf colour and the season's tint); trunks keep their bark colour. */
+const TRK=(c)=>c; // bark colours are kept as they are
+function lumpy(r,sx,sy,sz,det,seed){const g=new THREE.IcosahedronGeometry(r,det),p=g.attributes.position;
+  const nr=g.attributes.normal;
+  // lumpy outline, but soft shading: each vertex keeps the normal of the smooth ellipsoid it came from (with a little wobble)
+  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),h=Math.sin(x*91.7+y*47.3+z*13.1+seed*7.7)*43758.5453,n=(h-Math.floor(h))-.5,k=1+n*.42;p.setXYZ(i,x*sx*k,y*sy*k,z*sz*k);
+    const ax=x/sx+n*.25*r,ay=y/sy+.35*r,az=z/sz-n*.2*r,l=Math.hypot(ax,ay,az)||1;nr.setXYZ(i,ax/l,ay/l,az/l);}
+  return g;}
+function trunkG(r0,r1,h,seg,lean=0,rot=0){return new THREE.CylinderGeometry(r1,r0,h,seg).translate(0,h/2,0).rotateZ(lean).rotateY(rot);}
+// a canopy tint: always greener than red so the shader knows it is foliage; s varies the shade from lump to lump
+const LV=(s,warm=0)=>new THREE.Color(.86*s+warm,1*s,.84*s);
+function treeSpecies(kind,lod){const P=[],det=lod===0?1:0,seg=lod===0?7:4,R=(i)=>{const h=Math.sin(i*12.9898+kind.length*78.233)*43758.5453;return h-Math.floor(h);};
+  const leaf=(g,s,w)=>P.push([g,LV(s,w)]),bark=(g,c)=>P.push([g,new THREE.Color(c).convertSRGBToLinear().multiplyScalar(1.15)]);
+  if(lod===2){ // far: one lump (or a slim spire) and a stub of trunk
+    if(kind==='spruce')P.push([lumpy(.15,1,2.6,1,0,3).translate(0,.36,0),LV(.85)]);
+    else if(kind==='poplar')P.push([lumpy(.12,1,2.6,1,0,4).translate(0,.4,0),LV(.95)]);
+    else if(kind==='palm')P.push([lumpy(.2,1.3,.45,1.3,0,5).translate(.04,.5,0),LV(.95,.04)]);
+    else P.push([lumpy(.24,1.05,.9,1,0,kind.length).translate(0,kind==='pine'?.5:.42,0),LV(.95)]);
+    P.push([trunkG(.03,.02,.3,3),new THREE.Color(0x5a4330).convertSRGBToLinear()]);return mergeG(P);}
+  if(kind==='oak'){bark(trunkG(.04,.026,.3,seg),0x5b4331);bark(trunkG(.016,.009,.16,seg-2,.8,.4).translate(.02,.25,0),0x5b4331);bark(trunkG(.014,.008,.15,seg-2,-.7,2.2).translate(-.02,.26,.01),0x5b4331);
+    const n=lod===0?7:4;for(let i=0;i<n;i++){const a=i/n*6.283+R(i)*.8,d=i?.09+R(i+9)*.07:0;leaf(lumpy(.13+R(i+3)*.07,1.1,.82,1.05,det,i).translate(Math.cos(a)*d,.43+R(i+5)*.09-(i?0:-.04),Math.sin(a)*d),.86+R(i+7)*.16);}}
+  else if(kind==='round'){bark(trunkG(.032,.022,.26,seg),0x4f3a2a);leaf(lumpy(.2,1,1.08,1,det,1).translate(0,.44,0),.95);
+    const n=lod===0?4:2;for(let i=0;i<n;i++){const a=R(i+20)*6.283;leaf(lumpy(.1+R(i+21)*.04,1,1,1,det,i+4).translate(Math.cos(a)*.15,.38+R(i+22)*.18,Math.sin(a)*.15),.84+R(i+23)*.14);}}
+  else if(kind==='birch'){bark(trunkG(.018,.011,.52,seg,.04),0xd9d3c6);bark(trunkG(.008,.005,.14,seg-2,.9,1).translate(.01,.36,0),0xd9d3c6);
+    const n=lod===0?5:3;for(let i=0;i<n;i++){const a=R(i+30)*6.283,d=.03+R(i+31)*.06;leaf(lumpy(.075+R(i+32)*.04,1,1.35,1,det,i+9).translate(Math.cos(a)*d,.34+i*.07,Math.sin(a)*d),1.02+R(i+33)*.1,.05);}}
+  else if(kind==='poplar'){bark(trunkG(.026,.016,.16,seg),0x4c3b2c);const n=lod===0?4:2;for(let i=0;i<n;i++)leaf(lumpy(.1-i*.012,1,2.1,1,det,i+14).translate((R(i+40)-.5)*.04,.24+i*(lod===0?.15:.26),(R(i+41)-.5)*.04),.88+R(i+42)*.12);}
+  else if(kind==='pine'){bark(trunkG(.026,.014,.56,seg,.05,R(50)*6),0x7a4f36);for(let i=0;i<2;i++)bark(trunkG(.009,.005,.14,4,.9+i*.3,i*2.6).translate(.01,.44+i*.05,0),0x7a4f36);
+    const n=lod===0?5:3;for(let i=0;i<n;i++){const a=R(i+51)*6.283,d=i?.07+R(i+52)*.06:0;leaf(lumpy(.1+R(i+53)*.05,1.25,.48,1.15,det,i+19).translate(Math.cos(a)*d,.55+R(i+54)*.1-(i?.04:0),Math.sin(a)*d),.78+R(i+55)*.14);}}
+  else if(kind==='spruce'){bark(trunkG(.022,.012,.2,seg),0x4a3628);const n=lod===0?6:3;
+    for(let i=0;i<n;i++){const u=i/n,r=(.2-u*.15)*(.85+R(i+60)*.3),g=new THREE.ConeGeometry(r,.2,lod===0?9:6,1,true),p=g.attributes.position;
+      // ragged, drooping tiers: every tip a little longer or shorter, the tier slightly off-centre
+      for(let k=0;k<p.count;k++){const y=p.getY(k);if(y<0){const s=.75+((Math.sin(k*7.1+i*3.3)*43758.5)%1+1)%1*.5;p.setXYZ(k,p.getX(k)*s,y-.03*s,p.getZ(k)*s);}}
+      g.computeVertexNormals();leaf(g.rotateY(R(i+61)*6).translate((R(i+62)-.5)*.03,.2+u*.42,(R(i+63)-.5)*.03),.74+R(i+64)*.14);}
+    leaf(lumpy(.035,1,2.2,1,0,70).translate(0,.66,0),.8);}
+  else if(kind==='palm'){let x=0,y=0;const segs=lod===0?6:3;for(let i=0;i<segs;i++){const h=.6/segs;bark(trunkG(.022-i*.002,.02-i*.002,h,seg-1).rotateZ(-.05*i).translate(x,y,0),0x8a7458);x+=.012*i;y+=h*.98;}
+    const n=lod===0?8:5;for(let i=0;i<n;i++){const a=i/n*6.283+R(i+80)*.4,f=lumpy(.12,1.9,.18,.55,0,i+30);f.translate(.14,0,0).rotateZ(-.35-R(i+81)*.3).rotateY(a).translate(x,y+.02,0);leaf(f,.9+R(i+82)*.12,.04);}}
+  return mergeG(P);}
+// each kind: shader (evergreens never turn), share of the trees by climate
+const TKINDS=['oak','round','birch','poplar','pine','spruce','palm'],EVERG={pine:1,spruce:1,palm:1};
+const TGEO={};for(const k of TKINDS)TGEO[k]=[0,1,2].map(l=>treeSpecies(k,l));
+function treeMix(){const C=CAPS[curMap()],clim=C?C.clim:'temperate',m=curMap();
+  if(clim==='desert')return{imp:.15,round:.25,palm:.5,poplar:.1};
+  if(clim==='tropical')return{imp:.3,round:.2,oak:.12,palm:.28,poplar:.1};
+  if(m==='forest')return{imp:.14,oak:.12,birch:.1,poplar:.06,pine:.26,spruce:.24,round:.08};
+  return{imp:.3,oak:.16,round:.12,birch:.1,poplar:.08,pine:.13,spruce:.11};}
+// grow an instanced mesh's buffers when a plot needs more trees of a kind than it has room for
+function instCap(m,n){if(m.instanceMatrix.count>=n)return;const cap=Math.ceil(n*1.3)+8;m.instanceMatrix=new THREE.InstancedBufferAttribute(new Float32Array(cap*16),16);m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3);}
 const LEAF=[0x4f7a3a,0x41703a,0x5b8441,0x6b8f45,0x3d6534,0x6f8a3e,0x4a7646];const LEAF_OLD=[0x4f8f3c,0x3f7a35,0x5c9a42,0x6aa84f,0x3b6e3a,0x7aa64a,0x4a8550];
 const TPL=[];for(let i=0;i<NP*NP;i++){const cx=(i%NP)*PLOT+PLOT/2-N/2,cz=Math.floor(i/NP)*PLOT+PLOT/2-N/2,sph=new THREE.Sphere(new THREE.Vector3(cx,.4,cz),PLOT*.72);
-  const mk=(hi,lo,fa,cap,pm)=>{const gh=hi.clone(),gl=lo.clone(),gf=fa.clone();for(const g of[gh,gl,gf])g.boundingSphere=sph.clone();const m=new THREE.InstancedMesh(gh,pm?pineMat:treeMat,cap);m.userData={gh,gl,gf};m.frustumCulled=true;m.boundingSphere=sph.clone();m.castShadow=m.receiveShadow=true;m.setColorAt(0,new THREE.Color(1,1,1));m.count=0;scene.add(m);return m;};
-  TPL.push({c:mk(TREEG_R,TREEG_RL,TREEG_RF,PLOT*PLOT*3),p:mk(TREEG_P,TREEG_PL,TREEG_PF,PLOT*PLOT,1),cx,cz});}
+  // the geometry is shared by every plot (culling uses each mesh's own sphere)
+  const mk=(G3,pm)=>{const[gh,gl,gf]=G3;const m=new THREE.InstancedMesh(gh,pm?pineMat:treeMat,8);m.userData={gh,gl,gf};m.frustumCulled=true;m.boundingSphere=sph.clone();m.castShadow=m.receiveShadow=true;m.setColorAt(0,new THREE.Color(1,1,1));m.count=0;scene.add(m);return m;};
+  const k={};for(const t of TKINDS)k[t]=mk(TGEO[t],EVERG[t]);TPL.push({c:mk(TGEO.round,0),k,all:[],cx,cz});TPL[TPL.length-1].all=[TPL[TPL.length-1].c,...Object.values(k)];}
 /* ---------- realistic trees: impostors rendered from a Poly Haven tree (8 directions x 2 heights), drawn as camera-facing cards ---------- */
 const IMP={ready:false,quad:new THREE.PlaneGeometry(1,1),mat:null,depth:null};
 const IMP_H=.36,IMP_S=IMP_H*6.784/4.54;   // tree height in world units, card size (the render frame is 6.78 m for a 4.54 m tree)
@@ -870,19 +934,35 @@ function impInit(){const im=PACK.imp_tree_small_02;if(!im)return;const t=new THR
   for(const P of TPL){const m=P.c,sph=m.boundingSphere;const q=IMP.quad.clone();q.boundingSphere=sph.clone();m.userData.gh=m.userData.gl=m.userData.gf=q;m.geometry=q;m.material=IMP.mat;m.customDepthMaterial=IMP.depth;}
   if(forestR){forestR.geometry=IMP.quad.clone();forestR.material=IMP.mat;}
   IMP.ready=true;treeDirty=true;}
-let treeLodT=0;function treeLod(dt){treeLodT-=dt;if(treeLodT>0)return;treeLodT=.25;const p=camera.position;const lo=typeof hiGfx!=='undefined'&&!hiGfx;for(const P of TPL){const dd=Math.hypot(p.x-P.cx,p.y,p.z-P.cz)-PLOT*.5,lv=dd>(lo?30:45)?2:dd>(lo?10:18)?1:0;for(const m of[P.c,P.p]){const g=lv===2?m.userData.gf:lv===1?m.userData.gl:m.userData.gh;if(m.geometry!==g)m.geometry=g;}}}
+let treeLodT=0;function treeLod(dt){treeLodT-=dt;if(treeLodT>0)return;treeLodT=.25;const p=camera.position;const lo=typeof hiGfx!=='undefined'&&!hiGfx;for(const P of TPL){const dd=Math.hypot(p.x-P.cx,p.y,p.z-P.cz)-PLOT*.5,lv=dd>(lo?30:45)?2:dd>(lo?10:18)?1:0;for(const m of P.all){const g=lv===2?m.userData.gf:lv===1?m.userData.gl:m.userData.gh;if(m.geometry!==g)m.geometry=g;}}}
 const dummy = new THREE.Object3D();
 // countryside forest outside the map (simple shapes; it is mostly seen from far away)
-let forestR=null,forestP=null;const FOREST=[];
+let forestR=null;const FOREST=[];
 // the countryside trees, minus any standing in the water that continues past the map edge (and its banks)
-function forestFit(){if(!forestR)return;let a=0,b=0;for(const[k,M,c,x,z]of FOREST){if(OUTW.length&&outWDepth(x+N/2,z+N/2)>-1.6)continue;if(k===forestR){k.setMatrixAt(a,M);k.setColorAt(a++,c);}else{k.setMatrixAt(b,M);k.setColorAt(b++,c);}}
-  forestR.count=a;forestP.count=b;for(const k of[forestR,forestP]){k.instanceMatrix.needsUpdate=true;if(k.instanceColor)k.instanceColor.needsUpdate=true;}}
-{const H=N/2,n=2600,m=new THREE.InstancedMesh(TREEG_RF.clone(),treeMat,n),pm=new THREE.InstancedMesh(TREEG_PF.clone(),pineMat,n);let a=0,b=0;const cc=new THREE.Color();
-  for(let i=0;i<n*2.2;i++){const x=(Math.random()*2-1)*(H+70),z=(Math.random()*2-1)*(H+70),ex=Math.max(Math.abs(x),Math.abs(z))-H;if(ex<3||z>SEA_W-3)continue;
-    const clump=Math.sin(x*.08)*Math.cos(z*.07)+Math.sin(x*.031+z*.027);if(clump<-.2)continue;if(Math.abs(x)>H&&(Math.abs(z-.5)<1.3||Math.abs(z-(OFF-1-N/2+.5))<1))continue;const pine=Math.random()<.4,s=.8+Math.random()*.7;
-    dummy.position.set(x,0,z);dummy.rotation.set(0,Math.random()*6.28,0);dummy.scale.set(s,s*(.9+Math.random()*.3),s);dummy.updateMatrix();cc.set(LEAF[i%LEAF.length]).offsetHSL(0,-.05,-.04).convertSRGBToLinear();
-    if(pine&&b<n){FOREST.push([pm,dummy.matrix.clone(),cc.clone(),x,z]);b++;}else if(!pine&&a<n){FOREST.push([m,dummy.matrix.clone(),cc.clone(),x,z]);a++;}}
-  forestR=m;forestP=pm;forestFit();for(const k of[m,pm]){k.castShadow=false;k.receiveShadow=true;k.frustumCulled=false;scene.add(k);}}
+// countryside: a near ring of fuller trees and, past it, a wide belt of simple ones out towards the horizon (seen when zoomed out);
+// the kinds follow the map's climate, and no tree stands in outside water or on the roads and railways running out of the map
+// cells (2 x 2 units) taken by the roads and railways running out of the map, so no countryside tree stands on them
+const OUT_FAR=700,OUTC=new Set(),outCellAdd=(x,z)=>OUTC.add(Math.floor(x/2)*100003+Math.floor(z/2));
+const FOREST_NEAR=70,FOREST_FAR=260,forestK={};
+function forestMesh(slot,far,qd){const k=slot+(far?'F':'')+qd;if(forestK[k])return forestK[k];const g=slot==='imp'?TGEO.round[1]:TGEO[slot][far?2:1];
+  const m=new THREE.InstancedMesh(g.clone(),EVERG[slot]?pineMat:treeMat,16);m.setColorAt(0,new THREE.Color(1,1,1));m.count=0;m.castShadow=false;m.receiveShadow=!far;m.frustumCulled=true;scene.add(m);return forestK[k]=m;}
+function nearOutPath(x,z){return OUTC.size>0&&OUTC.has(Math.floor(x/2)*100003+Math.floor(z/2));}
+function forestFit(){if(!forestR)return;const MIX=treeMix(),KS=Object.keys(MIX),CUM=[];let acc=0;for(const k of KS){acc+=MIX[k];CUM.push(acc);}
+  const lists={},cc=new THREE.Color();
+  for(const f of FOREST){const[x,z,s,rot,li,h,far]=f;if(OUTW.length&&outWDepth(x+N/2,z+N/2)>-1.6)continue;if(nearOutPath(x,z))continue;
+    let kind=KS[KS.length-1];const r=h*acc;for(let j=0;j<KS.length;j++)if(r<CUM[j]){kind=KS[j];break;}
+    const qd=(x<0?0:1)+(z<0?0:2),key=kind==='imp'?'imp':kind+(far?'F':'')+'|'+qd;dummy.position.set(x,0,z);dummy.rotation.set(0,rot,0);dummy.scale.set(s,s*(.88+h*.3),s);dummy.updateMatrix();
+    cc.set(LEAF[li]).offsetHSL((h-.5)*.04,-.05,-.04+(kind==='spruce'||kind==='pine'?-.06:0)).convertSRGBToLinear();(lists[key]||(lists[key]=[])).push([dummy.matrix.clone(),cc.clone()]);}
+  for(const k in forestK)if(k!=='imp')forestK[k].count=0;
+  for(const key in lists){let m;if(key==='imp')m=forestR;else{const[sk,qd]=key.split('|');m=forestMesh(sk.replace(/F$/,''),sk.endsWith('F'),qd);}const A=lists[key];instCap(m,A.length);A.forEach(([M,c],j)=>{m.setMatrixAt(j,M);m.setColorAt(j,c);});m.count=A.length;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;if(m!==forestR){m.boundingSphere=null;m.computeBoundingSphere();}}
+  if(!lists.imp)forestR.count=0;}
+{const H=N/2;forestR=forestK.imp=new THREE.InstancedMesh(TGEO.round[1].clone(),treeMat,16);forestR.setColorAt(0,new THREE.Color(1,1,1));forestR.count=0;forestR.castShadow=false;forestR.receiveShadow=true;forestR.frustumCulled=false;scene.add(forestR);
+  const hs=(a,b)=>{const q=Math.sin(a*127.1+b*311.7)*43758.5453;return q-Math.floor(q);};
+  for(let i=0,nF=(()=>{try{return localStorage.getItem('metrob_gfx')==='low'}catch(e){return false}})()?70000:140000;i<nF;i++){const x=(hs(i,1)*2-1)*(H+FOREST_FAR),z=(hs(i,2)*2-1)*(H+FOREST_FAR),ex=Math.max(Math.abs(x),Math.abs(z))-H;if(ex<3||z>SEA_W-3||ex>FOREST_FAR)continue;
+    const far=ex>FOREST_NEAR,dens=far?.32:.9;if(hs(i,3)>dens)continue;
+    const clump=Math.sin(x*.08)*Math.cos(z*.07)+Math.sin(x*.031+z*.027);if(clump<-.2)continue;
+    FOREST.push([x,z,.8+hs(i,4)*.75,hs(i,5)*6.283,i%LEAF.length,hs(i,6),far]);}
+  forestFit();}
 let treeDirty=true;
 function setTree(t){treeDirty=true;}
 /* ---------- terrain: gentle hills over open country ----------
@@ -907,24 +987,30 @@ let HLC=null,hillAnim=false,hillMapC='',hillNT=0;
 function hillStep(dt){if(!hillAnim||!hillMesh||!HLC||!HH)return;const W=N+1,a=1-Math.exp(-dt*2.2);let moving=false;for(let k=0;k<HLC.length;k++){const d=HH[k]-HLC[k];if(d<-.002)HLC[k]=HH[k];else if(d>.002){HLC[k]+=d*a;moving=true;}else HLC[k]=HH[k];} // lowering is instant (nothing you build is ever buried), rising eases in
   const p=hillMesh.geometry.attributes.position;for(let k=0;k<p.count;k++){const i=Math.round(p.getX(k)+N/2),j=Math.round(p.getZ(k)+N/2);p.setY(k,HLC[j*W+i]-.006);}p.needsUpdate=true;
   hillNT-=dt;if(!moving||hillNT<=0){hillMesh.geometry.computeVertexNormals();hillNT=.25;}if(!moving){hillAnim=false;hillMesh.geometry.computeBoundingSphere();if(landG.children.length)drawLand();}}
-function rebuildTrees(){treeDirty=false;if(!G)return;const cc=new THREE.Color(),nr=new Array(NP*NP).fill(0),np=new Array(NP*NP).fill(0);
-  for(const t of G.tiles){if(!(t.tree&&!t.road&&!t.b&&t.ref==null&&!t.zone))continue;const pine=((t.x*7+t.z*13)%5)<2,i=t.z*N+t.x,P=plotOf(t),pl=TPL[P];
-    const s=0.75+((t.x*7+t.z*13)%10)/14,tx=wx(t.x)+((t.x*31)%7-3)/18,tz=wx(t.z)+((t.z*17)%7-3)/18;dummy.position.set(tx,hillAt(tx,tz),tz);dummy.rotation.set(0,(t.x*1.7+t.z*2.3)%6.28,0);dummy.scale.set(s,s*(.9+((t.x+t.z)%3)*.08),s);dummy.updateMatrix();
-    cc.set(LEAF[(i*7+Math.floor(i/N)*3)%LEAF.length]).offsetHSL(0,0,((i*13)%9-4)/100).convertSRGBToLinear();
-    if(pine){pl.p.setMatrixAt(np[P],dummy.matrix);pl.p.setColorAt(np[P],cc.offsetHSL(.02,0,-.06));np[P]++;}else{pl.c.setMatrixAt(nr[P],dummy.matrix);pl.c.setColorAt(nr[P],cc);nr[P]++;}}
-  for(const t of G.tiles){if(!t.road||t.water||t.cv)continue;const m=roadMask(t);if(m!==5&&m!==10)continue;const P=plotOf(t),pl=TPL[P];if(nr[P]>=PLOT*PLOT*3-4)continue;const g=roadGeo(t),ns=m===5,X=wx(t.x),Z=wx(t.z),i=t.z*N+t.x;
+function rebuildTrees(){treeDirty=false;if(!G)return;const cc=new THREE.Color(),MIX=treeMix(),KS=Object.keys(MIX),CUM=[];let acc=0;for(const k of KS){acc+=MIX[k];CUM.push(acc);}
+  const L=TPL.map(()=>({c:[]})),hash=(a,b)=>{const h=Math.sin(a*127.1+b*311.7)*43758.5453;return h-Math.floor(h);};
+  // every wild tree gets a kind (by the map's climate), its own size, slight lean, turn and leaf shade
+  for(const t of G.tiles){if(!(t.tree&&!t.road&&!t.b&&t.ref==null&&!t.zone))continue;const P=plotOf(t),r=hash(t.x,t.z)*acc;let kind=KS[KS.length-1];for(let j=0;j<KS.length;j++)if(r<CUM[j]){kind=KS[j];break;}
+    const h2=hash(t.z+.3,t.x+.7),h3=hash(t.x*1.7,t.z*2.3),tx=wx(t.x)+(h2-.5)*.36,tz=wx(t.z)+(h3-.5)*.36,s=(kind==='imp'?.75:.7)+hash(t.x+9,t.z)*.7,stretch=.85+hash(t.x,t.z+5)*.35;
+    dummy.position.set(tx,hillAt(tx,tz),tz);dummy.rotation.set((h2-.5)*.1,hash(t.x+3,t.z+1)*6.283,(h3-.5)*.1,'YXZ');dummy.scale.set(s*(.9+h3*.2),s*stretch,s*(.9+h2*.2));dummy.updateMatrix();dummy.rotation.order='XYZ';
+    const i=t.z*N+t.x;cc.set(LEAF[(i*7+Math.floor(i/N)*3)%LEAF.length]).offsetHSL((hash(t.x,t.z+2)-.5)*.05,(hash(t.x+4,t.z)-.5)*.12,(hash(t.x+6,t.z+6)-.5)*.1);
+    if(kind==='spruce'||kind==='pine')cc.offsetHSL(.03,-.05,-.07);else if(kind==='birch')cc.offsetHSL(-.02,.05,.08);else if(kind==='palm')cc.offsetHSL(-.01,.02,.03);
+    cc.convertSRGBToLinear();const slot=kind==='imp'?'c':kind;(L[P][slot]||(L[P][slot]=[])).push([dummy.matrix.clone(),cc.clone()]);}
+  // street trees along avenues and boulevards (the realistic kind)
+  for(const t of G.tiles){if(!t.road||t.water||t.cv)continue;const m=roadMask(t);if(m!==5&&m!==10)continue;const P=plotOf(t),g=roadGeo(t),ns=m===5,X=wx(t.x),Z=wx(t.z),i=t.z*N+t.x;
     const put=(u,v,sc)=>{dummy.position.set(X+(ns?u:v),.016,Z+(ns?v:u));dummy.rotation.set(0,(i*1.3+u*7)%6.28,0);dummy.scale.set(sc,sc*1.1,sc);dummy.updateMatrix();
-      cc.set(LEAF[(i*5+Math.round(u*40))%LEAF.length]).convertSRGBToLinear();pl.c.setMatrixAt(nr[P],dummy.matrix);pl.c.setColorAt(nr[P],cc);nr[P]++;};
+      cc.set(LEAF[(i*5+Math.round(u*40))%LEAF.length]).convertSRGBToLinear();L[P].c.push([dummy.matrix.clone(),cc.clone()]);};
     if(g.sws==='t'&&g.sw>=.07)for(const sg of[-1,1])for(const v of[-.28,.28])put(sg*(g.C+g.sw*.27),v,Math.min(.4,.18+g.sw*1.4));
     if(g.r===RT.b&&!t.tram)put(0,(i%2)?.25:-.25,.3);}
-  TPL.forEach((pl,P)=>{pl.c.count=nr[P];pl.p.count=np[P];for(const m of[pl.c,pl.p]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}});}
+  TPL.forEach((pl,P)=>{for(const slot of['c',...TKINDS]){const m=slot==='c'?pl.c:pl.k[slot],A=L[P][slot]||[];instCap(m,A.length);A.forEach(([M,c],j)=>{m.setMatrixAt(j,M);m.setColorAt(j,c);});m.count=A.length;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}});}
 
 // distant hills ring (one mesh)
 // thin clouds drifting along the edge of the map (they replace the old ring of hills)
 const cloudTex=canvasTex(256,256,(g,w,h)=>{for(let i=0;i<26;i++){const x=w*(.22+Math.random()*.56),y=h*(.3+Math.random()*.4),r=w*(.08+Math.random()*.16),gr=g.createRadialGradient(x,y,0,x,y,r);
   gr.addColorStop(0,'rgba(255,255,255,.55)');gr.addColorStop(.6,'rgba(255,255,255,.2)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,w,h);}});
 const cloudMat=new THREE.MeshBasicMaterial({map:cloudTex,transparent:true,depthWrite:false,opacity:.62,fog:true,side:THREE.DoubleSide,color:0xffffff});
-const cloudG=new THREE.Group();scene.add(cloudG);
+// the land, rivers, roads and railways now carry on past the map edge (like the big maps of CS), so the edge is no longer hidden behind a wall of cloud
+const cloudG=new THREE.Group();cloudG.visible=false;scene.add(cloudG);
 {const parts=[],H=N/2;let k=0;for(let side=0;side<4;side++)for(let u=-H-16;u<=H+16;u+=6){k++;for(let layer=0;layer<3;layer++){const out=3+layer*8+((k*37+layer*11)%7),w=16+((k*29+layer*7)%10)+layer*6,d=w*(.45+((k*13)%5)*.06),y=2.6+layer*3.4+((k*17)%5)*.5;
     const along=u+((k*23+layer*5)%5)-2,x=side===0?along:side===1?H+out:side===2?-along:-H-out,z=side===0?-H-out:side===1?along:side===2?H+out:-along;
     const g=new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2).rotateY((side%2?Math.PI/2:0)+((k*7)%9-4)*.06).translate(x,y,z);parts.push([g,0xffffff]);}}
@@ -1128,7 +1214,8 @@ function applyPack(){
   if(sandMat.map){macroVar(sandMat,6,.22,true);for(const[m,c]of[[sandEdgeMat,sandMat.color.getHex()],[wetSandMat,0x9d8a66]]){m.map=sandMat.map;m.normalMap=sandMat.normalMap||null;if(m.normalMap)m.normalScale=sandMat.normalScale.clone();m.color.set(c);macroVar(m,6,.25,true);m.needsUpdate=true;}}
   {const gm=ground.material;if(PACK.ph_grass_col){const r=GI*25/90;gm.map=packTex('ph_grass_col',true,r);gm.normalMap=packTex('ph_grass_nrm',false,r*3);gm.normalScale.set(.7,.7);gm.roughnessMap=packTex('ph_grass_rgh',false,r);gm.roughness=1;antiTile(gm,1.53);}
     else if(PACK.grass_col){gm.map=packTex('grass_col',true,GI/6);gm.normalMap=packTex('grass_nrm',false,GI/1.3);gm.normalScale.set(.6,.6);}gm.color.set(0xffffff);gm.needsUpdate=true;}
-  if(PACK.ph_grass_col&&farGround){const fm=farGround.material;fm.map=packTex('ph_grass_col',true,90*25/90);fm.color.set(0xf2f2ea);antiTile(fm,1.53);fm.needsUpdate=true;}
+  // the countryside around the map is the same ground (same grass, light and season), so the map's edge does not show as a change of colour
+  if(PACK.ph_grass_col&&farGround){const uv=farGround.geometry.attributes.uv,p=farGround.geometry.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,(p.getX(i)+GI/2)/GI,(-p.getZ(i)+GI/2)/GI);uv.needsUpdate=true;farGround.material=ground.material;farGround.receiveShadow=true;}
   // real skies: the day sky is drawn behind the city and both light the reflections
   const day=rgbeTex('env_day',.55),dusk=rgbeTex('env_dusk',.32);
   if(day){skyHDR=day;skyU.skyMap.value=day;skyU.skyOn.value=1;const pm=new THREE.PMREMGenerator(renderer);envBank[2]=pm.fromEquirectangular(day).texture;if(dusk)envBank[1]=pm.fromEquirectangular(dusk).texture;pm.dispose();
@@ -7455,6 +7542,9 @@ const pcx=i=>(i%NP)*PLOT+PLOT/2-N/2,pcz=i=>Math.floor(i/NP)*PLOT+PLOT/2-N/2;
 // plot tints and the city-limit border follow the rolling ground, so the hills never hide them
 function plotPlane(i,y){const g=new THREE.PlaneGeometry(PLOT,PLOT,PLOT,PLOT).rotateX(-Math.PI/2).translate(pcx(i),0,pcz(i)),p=g.attributes.position;if(HH)for(let k=0;k<p.count;k++)p.setY(k,hillAt(p.getX(k),p.getZ(k))+y);return g;}
 function drawLand(){for(const c of landG.children)c.geometry.dispose();landG.clear();if(!G)return;const lm=cat==='land',seg=[];
+  // the land past the map is never yours either: it is dimmed like the unowned plots, so the map's edge is not a bright seam
+  {const h=N/2,W=GROUND_W/2,q=(x0,z0,x1,z1)=>new THREE.PlaneGeometry(x1-x0,z1-z0).rotateX(-Math.PI/2).translate((x0+x1)/2,.045,(z0+z1)/2);
+    const m=new THREE.Mesh(mergeG([[q(-W,-W,W,-h),0xffffff],[q(-W,h,W,W),0xffffff],[q(-W,-h,-h,h),0xffffff],[q(h,-h,W,h),0xffffff]]),lockMat);m.renderOrder=2;landG.add(m);}
   for(let i=0;i<NP*NP;i++){if(!G.own[i]){const m=new THREE.Mesh(plotPlane(i,.045),lm&&i===landSel?selMat:lm&&plotBuyable(i)?buyMat:lockMat);m.renderOrder=2;landG.add(m);continue;}
     if(lm){const m=new THREE.Mesh(plotPlane(i,.04),ownMat);m.renderOrder=2;landG.add(m);}
     const px=i%NP,pz=Math.floor(i/NP);for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){const x=px+dx,z=pz+dz;if(x<0||z<0||x>=NP||z>=NP||G.own[z*NP+x])continue;
@@ -7495,12 +7585,20 @@ function load(){try{const d=JSON.parse(localStorage.getItem('metrob'));if(!d)ret
       if(ox>=0&&oz>=0&&ox<M&&oz<M){const a=old[oz*M+ox].slice();if(a[4]>=0)a[4]=(Math.floor(a[4]/M)+O)*N+(a[4]%M+O);nt.push(a);}
       else{const g=genTile(x,z),rd=z===N/2&&!g.water&&(ox<0?avW:avE);nt.push([g.water?1:0,rd?1:0,0,rd?0:g.tree?1:0,-1,0,0,rd?'ab0':0]);}}
     let own=null;if(d.own&&M%PLOT===0){const oP=M/PLOT,pO=(NP-oP)/2;own=new Array(NP*NP).fill(0);d.own.forEach((v,i)=>{if(v)own[(Math.floor(i/oP)+pO)*NP+i%oP+pO]=1;});}
-    d.tiles=nt;d.own=own;if(d.curves)d.curves=null;}
+    // the expressway, the intercity railway and any road or track that ran off the old edge carry straight on to the new edge
+    if(M>=288){const at=(x,z)=>nt[z*N+x];for(let i=0;i<M;i++)for(const[ox,oz,dx,dz]of[[0,i,-1,0],[M-1,i,1,0],[i,0,0,-1]]){const a=old[oz*M+ox];if(!a)continue;const road=a[1]&&!a[0],rail=(a[6]||0)&1;if(!road&&!rail)continue;
+        let x=ox+O+dx,z=oz+O+dz;while(x>=0&&z>=0&&x<N&&z<N){const b=at(x,z);if(road){b[1]=1;b[3]=0;b[7]=a[7];b[0]=0;}if(rail){b[6]=(b[6]||0)|1;b[3]=0;b[0]=0;}x+=dx;z+=dz;}}}
+    // tile numbers (keys) in curves, the railway's bends and transit lines move with the city
+    const rk=k=>typeof k==='number'&&k>=0?(Math.floor(k/M)+O)*N+(k%M+O):k;
+    if(d.curves)for(const id in d.curves){const c=d.curves[id];c.core=(c.core||[]).map(rk);c.cover=(c.cover||[]).map(rk);c.A=rk(c.A);c.B=rk(c.B);}
+    if(d.rcv)d.rcv=d.rcv.map(c=>({...c,core:(c.core||[]).map(rk),A:rk(c.A),B:rk(c.B)}));
+    if(d.lines)d.lines=d.lines.map(l=>l&&l.stops?{...l,stops:l.stops.map(rk)}:l);
+    d.tiles=nt;d.own=own;if(M<288&&d.curves)d.curves=null;}
   G={dists:d.dists||{},extRail:d.extRail||0,map:d.map||'river',ach:d.ach||[],pol:d.pol||{},hist:d.hist||{m:[],p:[],h:[],n:[]},mode:d.mode,money:d.money,day:d.day,tax:d.tax,ms:d.ms,unlocked:new Set(d.unlocked),own:d.own&&d.own.length===NP*NP?d.own:defaultOwn(),tiles:d.tiles.map((a,i)=>({x:i%N,z:Math.floor(i/N),water:!!a[0],road:!!a[1],zone:a[2]||null,tree:!!a[3],ref:a[4]<0?null:a[4],b:null,_b:a[5]||null,rail:!!((a[6]||0)&1),metro:!!((a[6]||0)&2),runway:(a[6]||0)&4?true:(a[6]||0)&16?'taxi':false,buslane:!!((a[6]||0)&8),rt:a[7]?a[7][0]:'s',sw:a[7]?a[7][1]:'b',bk:a[7]?a[7][2]==='1':false,xw:!!((a[8]||0)&1),xo:(a[8]||0)&2?'over':(a[8]||0)&4?'under':null,bs:!!((a[8]||0)&8),mst:!!((a[8]||0)&32),tram:!!((a[8]||0)&64),tst:!!((a[8]||0)&128),zo:(a[8]||0)&256?1:0,ped:!!((a[8]||0)&512),mono:!!((a[8]||0)&1024),dug:!!((a[8]||0)&2048),sg:a[9]||null,mk:a[10]||null,ix:a[11]||null,toll:!!a[12],ixv:a[13]||null,el:a[14]?a[14][0]:0,elx:a[14]?a[14][1]:0,elz:a[14]?a[14][2]:0,dt:a[15]||0}))};G._elD=true;G.curves=d.curves||{};G.lines=(d.lines||[]).filter(l=>l&&l.stops);G.tlg=d.tlg||8;G.tla=d.tla||2;G.tollFee=d.tollFee??TOLL_FEE;G.tollInc=d.tollInc||0;G.trade=d.trade||{imp:0,exp:0,inc:0};G.shipOrd=d.shipOrd||[];if(!d.sea){for(const t of G.tiles){if(t.road||t.b||t._b||t.ref!=null||t.rail||t.metro||t.runway||t.zone)continue;if(isSeaXZ(t.x,t.z)){t.water=true;t.tree=false;}else if(isBeachXZ(t.x,t.z))t.tree=false;}}for(const id in G.curves)linkCurve(id);G.rcv=d.rcv||[];linkRail();G.ev=d.ev||null;G.loans=d.loans||[];G.scn=d.scn||null;G.parkFee=d.parkFee??2;G.histL=d.histL||null;syncUnlocks();return true;}catch(e){return false;}}
 function clearScene(){for(const w of roadWorks)scene.remove(w.g);roadWorks.length=0;for(const k in objs){const o=objs[k];if(o.site)consEnd(o);['road','zone','b'].forEach(p=>{if(o[p])scene.remove(o[p]);});delete objs[k];}for(const C of chunks){for(const m of C.meshes){scene.remove(m);m.geometry.dispose();}C.meshes=[];C.dirty=true;}}
 /* roads and railways that reach the edge of the map carry on into the countryside, so the city is visibly linked to the outside */
 const outGrp=new THREE.Group();scene.add(outGrp);let outDirty=true;
-function buildOutside(){outDirty=false;for(const m of outGrp.children){m.geometry.dispose();}outGrp.clear();if(!G)return;const parts=[];let L=75,LL=75,FR=null;
+function buildOutside(){outDirty=false;OUTC.clear();for(const m of outGrp.children){m.geometry.dispose();}outGrp.clear();if(!G){forestFit();return;}const parts=[];let L=75,LL=75,FR=null;
   const ss=u=>{u=clamp(u,0,1);return u*u*u*(u*(u*6-15)+10);},ds=u=>(u<=0||u>=1)?0:30*u*u*(1-u)*(1-u);
     // a strip along the curve: lateral offset o, width w, centre height y, thickness h
     const rib=(o,w,y,h,c,st=.5,fr=FR,L=LL)=>{const P=[],Nn=[],U=[];const top=y+h/2,bot=y-h/2;let a=null;
@@ -7517,6 +7615,11 @@ function buildOutside(){outDirty=false;for(const m of outGrp.children){m.geometr
     // bend away from the city's centre line, then ease back a little: the outside links curve like real approach roads
     const sOf=d=>A*ss((d-5)/28)-.55*A*ss((d-42)/26),dsOf=d=>A*ds((d-5)/28)/28-.55*A*ds((d-42)/26)/26;
     FR=d=>{const s=sOf(d),k=dsOf(d),l=Math.hypot(1,k),tx=(dir[0]+pp[0]*k)/l,tz=(dir[1]+pp[1]*k)/l;return{x:X+dir[0]*d+pp[0]*s,z:Z+dir[1]*d+pp[1]*s,tx,tz,nx:-tz,nz:tx};};
+    // past the detailed stretch the road or railway carries on, plainer, all the way to the horizon (seen when zoomed right out)
+    {const isR=t.road&&!t.water&&roadNeighbors(t).length===1,isT=t.rail&&netNb(t,'rail').length===1;if(isR||isT){const FF=FR,FRf=d=>FF(d+L-.4),Lf=OUT_FAR-L,hw=t.rt==='h',W=hw?.96:rtOf(t).cw*2+.04;
+      if(isR){rib(0,W+.1,-.004,.02,0x8d8a7e,2,FRf,Lf);rib(0,W,0,.02,0x4b4f55,2,FRf,Lf);for(const sg of[-1,1])rib(sg*(W/2-.03),.012,.011,.004,0xeeeeee,2,FRf,Lf);if(hw)rib(0,.07,.025,.05,0xc9ccce,2,FRf,Lf);}
+      else{rib(0,.34+2*RTO,0,.03,0x8b8378,2,FRf,Lf);for(const t2 of[-RTO,RTO])for(const o of[-.0287,.0287])rib(t2+o,.008,.03,.022,0x7d7f82,2,FRf,Lf);}
+      const w=isR?W/2+.7:.75;for(let d=0;d<=OUT_FAR;d+=1){const F=FF(d);for(let a=-w;a<=w;a+=1)outCellAdd(F.x+F.nx*a,F.z+F.nz*a);outCellAdd(F.x+F.nx*w,F.z+F.nz*w);outCellAdd(F.x-F.nx*w,F.z-F.nz*w);}}}
     if(t.road&&!t.water&&roadNeighbors(t).length===1){const hw=t.rt==='h',W=hw?.96:rtOf(t).cw*2+.04;rib(0,W+.1,-.004,.02,0x8d8a7e);rib(0,W,0,.02,0x4b4f55);
       for(const sg of[-1,1]){const o=W/2-.03;rib(sg*o,.012,.011,.004,0xeeeeee);if(hw)rib(sg*(W/2+.02),.02,.03,.04,0xb8bcc0);}
       if(hw){rib(0,.07,.025,.05,0xc9ccce);for(const sg of[-1,1])rib(sg*.065,.012,.011,.004,0xf2c200);}
@@ -7534,6 +7637,7 @@ function buildOutside(){outDirty=false;for(const m of outGrp.children){m.geometr
     const Y=.012;rib(0,.34+2*RTO,Y,.03,0x8b8378,.25,fr,PL);for(const t2 of[-RTO,RTO])for(const o of[-.0287,.0287])rib(t2+o,.008,Y+.03,.022,0x7d7f82,.25,fr,PL);
     for(let d=.1;d<PL;d+=.2)for(const t2 of[-RTO,RTO])bx(.104,.012,.04,d,t2,Y+.018,0x5d4a3a,fr);
     for(let d=1.5;d<PL-.5;d+=3){bx(.02,.42,.02,d,.24,Y+.21,0x8a9097,fr);bx(.26,.012,.012,d,.12,Y+.4,0x8a9097,fr);}}
+  forestFit();
   if(!parts.length)return;const g=mergeG(parts,true);const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.85}));m.receiveShadow=true;m.frustumCulled=false;outGrp.add(m);}
 function buildWorld(){lampsDirty=true;tlDirty=true;outDirty=true;distLabelsDirty=true;
   clearScene();
@@ -7702,7 +7806,7 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
 G=null;
 showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
-window.MB={VT:VTYPES,outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
+window.MB={VT:VTYPES,forest:()=>JSON.stringify([FOREST.length,Object.fromEntries(Object.entries(forestK).map(([k,m])=>[k,m.count])),OUTC.size]),saveNow:()=>{save();return (localStorage.getItem("metrob")||"").length;},outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
 }
 </script>
