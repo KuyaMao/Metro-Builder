@@ -133,8 +133,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 #cats .ib svg path,#cats .ib svg rect,#cats .ib svg circle,#top .ib svg path,#top .ib svg rect,#top .ib svg circle{fill:color-mix(in srgb,currentColor 16%,transparent)}
 #cats .ib.on{background:color-mix(in srgb,#ffd23f 18%,transparent)}
 #menu .mcard{scrollbar-width:none;max-height:none!important;overflow:visible!important}#menu .mcard::-webkit-scrollbar{display:none}#menu{overflow:hidden}
-#menu .mcard.scnmode>button,#menu .mcard.scnmode .mlab,#menu .mcard.scnmode .mopts,#menu .mcard.scnmode .mboot{display:none!important}#scnList{grid-column:1/-1}#scnList .back{background:transparent;border:1px solid rgba(255,255,255,.2)}
-#scnList{display:flex;flex-direction:column;gap:6px;margin:4px 0 8px 14px}#scnList button{padding:9px 14px;font-size:15px}
+#menu .mcard.scnmode>button,#menu .mcard.scnmode .mlab,#menu .mcard.scnmode .mopts,#menu .mcard.scnmode .mboot{display:none!important}#scnList,#mapList{grid-column:1/-1}#scnList .back,#mapList .back{background:transparent;border:1px solid rgba(255,255,255,.2)}
+#scnList,#mapList{display:flex;flex-direction:column;gap:6px;margin:4px 0 8px 14px}#scnList button,#mapList button{padding:9px 14px;font-size:15px}
+#mapList{display:grid!important;grid-template-columns:1fr 1fr;gap:6px}#mapList .mlab,#mapList .back{grid-column:1/-1}#mapList button{padding:7px 12px;font-size:14px}#mapList button small{font-size:11px}
 #camchip{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:12;display:none;gap:6px;align-items:center;padding:6px 8px 6px 14px;border-radius:16px;background:rgba(16,32,38,.88);backdrop-filter:blur(8px);font-size:13px}#camchip.on{display:flex}#camchip button{padding:5px 11px;border-radius:11px;font:700 12.5px Nunito,sans-serif}#camchip button.on{background:#ffd23f;color:#15262d}
 body.photo #top,body.photo #bot,body.photo #sub,body.photo #cats,body.photo #goal,body.photo #legend,body.photo #ltags,body.photo #camchip,body.photo #stpop,body.photo #tip{display:none!important}
 #photoX{display:none;position:fixed;top:10px;right:10px;z-index:40;padding:6px 12px;border-radius:11px;background:rgba(0,0,0,.4);color:#fff;font:700 12px Nunito,sans-serif;border:0}body.photo #photoX{display:block}
@@ -491,12 +492,80 @@ const COLORS = ['#e9e4d8','#c9b79c','#b5524a','#4f6d8a','#8fb8c9','#6e8f63','#e0
 /* ---------- state ---------- */
 let G = null; // game state
 // the sea along the south edge of the map: the river runs into it
-const seaZ=x=>N-17+2.2*Math.sin(x*.085)+1.3*Math.sin(x*.21+1.3),isSeaXZ=(x,z)=>z>=seaZ(x),isBeachXZ=(x,z)=>!isSeaXZ(x,z)&&z>=seaZ(x)-2.4;
+const seaZ0=x=>N-17+2.2*Math.sin(x*.085)+1.3*Math.sin(x*.21+1.3),curMap=()=>(G&&G.map)||MAPT,seaZ=x=>{const C=CAPS[curMap()];return C?capCoast(C,x):seaZ0(x);},isSeaXZ=(x,z)=>{const C=CAPS[curMap()];return C?z>=capCoast(C,x)&&!capLand(C,x,z):z>=seaZ0(x);},isBeachXZ=(x,z)=>!isSeaXZ(x,z)&&z>=seaZ(x)-2.4&&!(CAPS[curMap()]&&capLand(CAPS[curMap()],x,z));
 const SEA_W=N/2-17.5;
 /* map types (chosen on the main menu): where the inland water and the forests are. The coast, the expressway and the railway are on every map */
 const MAPS={river:['River valley','A river runs north to south past the city, with three lakes'],lakes:['Lake district','No river: many lakes and ponds to build around'],delta:['Twin rivers','Two rivers cut the land into strips: plan your bridges'],plains:['Open plains','Flat farmland with few trees and no inland water: easy to build'],forest:['Forest','Thick woods everywhere and a narrow creek']};
+
+/* real coastal cities (each map is about 7 km across, 25 m a tile): the coastline, rivers, bays, islands, parks and district names follow
+   the real city, drawn by hand and simplified; every map is turned so the open sea lies to the south, like the other maps, and keeps the
+   expressway and the intercity railway in from the outside. N on each map's description says where north really is. */
+const CAPS={
+  manila:{clim:'tropical',name:'Manila 🇵🇭',d:'Manila Bay, Pasig River, Intramuros, Luneta, port piers · north is left',hill:.25,tree:.1,
+    coast:[[0,200],[56,200],[64,208],[136,208],[146,194],[160,186],[288,184]],
+    land:[{r:[150,154,186,214]},{r:[157,161,184,212]},...[70,84,98,112].map(x=>({r:[x,x+4,204,224]}))],
+    rivers:[{p:[[142,192],[144,164],[138,140],[134,116],[128,92],[138,68],[160,48],[188,32],[212,4],[222,-12]],w:1.6},{p:[[136,70],[112,44],[92,22],[70,-4]],w:.9}],
+    parks:[{r:[158,170,158,182]},{e:[196,148,4,3]},{e:[128,88,4,3]},{e:[176,152,2.5,2]}],
+    dists:[['Intramuros',150,172],['Ermita',166,174],['Malate',188,176],['Paco',178,150],['Binondo',128,160],['Tondo',80,178],['Quiapo',124,132],['Sampaloc',100,108],['San Miguel',124,96],['Santa Mesa',116,70],['Pandacan',156,76],['Santa Ana',186,56],['Port Area',152,196],['North Harbor',94,212],['Pasay',252,174],['Santa Cruz',110,148],['San Andres',204,128]],
+    roads:[[160,182,286,182,'b'],[158,166,286,166,'a']]},
+  tokyo:{clim:'temperate',name:'Tokyo 🇯🇵',d:'Tokyo Bay, Sumida River, Imperial Palace moat, Ginza, Odaiba',hill:.3,tree:.08,
+    coast:[[0,214],[100,206],[150,198],[176,196],[200,200],[240,206],[288,210]],
+    land:[{p:[[196,222],[236,220],[240,240],[200,246]]}],
+    rivers:[{p:[[212,-20],[208,0],[204,32],[202,72],[204,104],[196,136],[184,168],[176,200]],w:2.4},{p:[[204,100],[180,88],[156,72],[130,62],[100,58],[60,56],[20,50],[-4,48]],w:.9}],
+    moat:{r:[64,120,70,108]},
+    parks:[{r:[66,118,72,106],d:.8},{e:[150,188,7,5]},{e:[156,30,10,8]},{e:[110,180,5,6]}],
+    dists:[['Marunouchi',130,122],['Chiyoda',92,90],['Ginza',152,152],['Nihonbashi',152,104],['Kanda',140,74],['Akihabara',164,60],['Ueno',156,32],['Asakusa',216,28],['Ryogoku',224,100],['Tsukiji',160,178],['Shimbashi',118,176],['Kasumigaseki',90,140],['Koto',250,150],['Tsukishima',194,186],['Odaiba',216,232],['Minato',70,180],['Sumida',240,60]],
+    roads:[[150,160,150,194,'b'],[150,20,150,98,'b'],[100,162,178,162,'a']]},
+  singapore:{clim:'tropical',name:'Singapore 🇸🇬',d:'Marina Bay, Singapore River, Tanjong Pagar port, Sentosa',hill:.4,tree:.22,
+    coast:[[0,214],[40,210],[140,210],[170,206],[230,208],[288,200]],
+    land:[{p:[[30,240],[90,236],[100,246],[70,258],[34,256]]},{r:[104,118,230,238]},...[60,74,88,102,116].map(x=>({r:[x,x+6,206,226]}))],
+    rivers:[{p:[[168,170],[156,164],[140,160],[122,158],[100,160],[80,164],[56,162],[30,160]],w:1},{p:[[206,166],[214,130],[222,100],[232,68],[246,30],[256,-6]],w:1.6}],
+    lakes:[{e:[188,176,24,15]},{e:[100,12,12,6]}],
+    parks:[{e:[204,199,15,4],d:.7},{e:[132,170,4,4]},{e:[30,60,12,14]},{e:[100,12,30,14],d:.75}],
+    dists:[['Raffles Place',156,178],['Marina Bay',190,178],['Marina South',204,200],['Clarke Quay',128,168],['Chinatown',138,188],['Tanjong Pagar',120,200],['Bugis',184,120],['City Hall',168,150],['Little India',164,84],['Orchard',92,108],['Kallang',246,120],['HarbourFront',80,204],['Sentosa',64,248],['Novena',130,50],['River Valley',90,150]],
+    roads:[[146,172,146,206,'a'],[100,190,174,190,'b']]},
+  lisbon:{clim:'temperate',nosnow:true,name:'Lisbon 🇵🇹',d:'Tagus estuary, Baixa, Alfama, Belém, Monsanto, hilly',hill:1.3,tree:.16,
+    coast:[[0,196],[60,190],[120,186],[160,184],[200,180],[240,174],[288,172]],
+    land:[{p:[[-1,262],[120,258],[200,262],[289,266],[289,289],[-1,289]]}],
+    parks:[{e:[32,124,30,24],d:.85},{e:[128,96,5,9]},{e:[160,158,3,3]},{e:[110,150,4,3]},{e:[8,182,8,3]}],
+    dists:[['Baixa',144,172],['Chiado',132,170],['Bairro Alto',122,162],['Alfama',166,166],['Graça',166,146],['Mouraria',154,152],['Avenida',134,128],['Marquês de Pombal',128,112],['Avenidas Novas',136,80],['Campo de Ourique',100,140],['Estrela',108,160],['Alcântara',64,180],['Belém',8,178],['Xabregas',214,150],['Parque das Nações',270,90],['Almada',150,274],['Monsanto',32,124]],
+    roads:[[136,122,136,136,'b'],[140,178,206,178,'b'],[60,183,138,183,'a']]},
+  jakarta:{clim:'tropical',name:'Jakarta 🇮🇩',d:'Java Sea, Ciliwung River, Kota Tua, Monas · north is down',hill:.12,tree:.18,
+    coast:[[0,232],[60,226],[110,234],[150,240],[200,236],[260,230],[288,234]],
+    land:[{p:[[50,224],[80,222],[86,240],[56,242]]}],
+    rivers:[{p:[[132,-10],[132,24],[140,64],[152,104],[160,144],[168,176],[180,208],[184,242]],w:1.2},{p:[[110,40],[150,90],[190,120],[230,160],[250,200],[262,236]],w:1.4}],
+    lakes:[{e:[262,206,10,8]}],
+    parks:[{r:[134,154,14,34],d:.6},{e:[66,232,10,5]},{e:[64,112,10,8]}],
+    dists:[['Gambir',144,44],['Monas',144,24],['Sawah Besar',134,108],['Kemayoran',64,112],['Senen',104,44],['Mangga Dua',118,176],['Glodok',158,176],['Kota Tua',176,204],['Sunda Kelapa',190,226],['Pademangan',92,204],['Ancol',66,228],['Penjaringan',226,212],['Tambora',196,150],['Tanah Abang',196,40],['Pluit',256,216]],
+    roads:[[166,40,166,100,'b'],[166,160,166,204,'b'],[40,221,230,221,'a']]},
+  dubai:{clim:'desert',name:'Dubai 🇦🇪',d:'Gulf coast, Business Bay creek, Water Canal, Palm island (closer than real), desert',hill:.08,tree:.025,
+    coast:[[0,204],[60,200],[120,202],[180,198],[240,200],[288,196]],
+    land:[{p:[[176,198],[196,198],[194,212],[178,210]]},{p:[[118,214],[134,212],[138,224],[124,228],[116,222]]},{r:[66,74,198,252]},...[0,1,2,3,4,5,6,7].map(i=>{const z=212+i*5,l=24-Math.abs(i-3.5)*3;return[{r:[70-l,66,z,z+2]},{r:[74,74+l,z,z+2]}];}).flat(),{ring:[70,232,30,33]}],
+    rivers:[{p:[[84,104],[110,88],[140,72],[164,56],[194,40],[224,32],[260,36],[292,40]],w:2},{p:[[84,104],[66,124],[56,140],[46,160],[36,180],[26,204]],w:1.6}],
+    lakes:[{e:[136,86,7,4]}],
+    parks:[{e:[70,132,8,6]},{e:[206,92,8,10]},{e:[100,195,10,2.5]}],
+    dists:[['Downtown Dubai',136,96],['Business Bay',150,62],['DIFC',176,108],['Al Wasl',104,152],['Jumeirah',128,186],['Al Satwa',168,160],['Al Quoz',40,84],['Za\'abeel',206,80],['Al Safa',76,130],['La Mer',186,206],['Jumeirah Bay',126,220],['The Palm',70,236],['Al Jaddaf',250,60],['Port Rashid',268,186],['Al Barsha',20,120]],
+    roads:[[44,176,270,176,'a'],[40,192,280,192,'b']]}};
+for(const k in CAPS)MAPS[k]=[CAPS[k].name,CAPS[k].d];
+function capCoast(C,x){const P=C.coast;if(x<=P[0][0])return P[0][1];for(let i=0;i<P.length-1;i++){const[a,za]=P[i],[b,zb]=P[i+1];if(x<=b){const u=(x-a)/(b-a||1);return za+(zb-za)*u*u*(3-2*u)+1.2*Math.sin(x*.19+za);}}return P[P.length-1][1];}
+const inPoly=(x,z,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,zi]=P[i],[xj,zj]=P[j];if((zi>z)!==(zj>z)&&x<(xj-xi)*(z-zi)/(zj-zi)+xi)c=!c;}return c;};
+function inShape(S,x,z){if(S.r)return x>=S.r[0]&&x<=S.r[1]&&z>=S.r[2]&&z<=S.r[3];if(S.e)return Math.hypot((x-S.e[0])/S.e[2],(z-S.e[1])/S.e[3])<=1;if(S.p)return inPoly(x+.5,z+.5,S.p);if(S.ring){const d=Math.hypot(x-S.ring[0],z-S.ring[1]);return d>=S.ring[2]&&d<=S.ring[3]&&z>S.ring[1];}return false;}
+function capLand(C,x,z){return(C.land||[]).some(S=>inShape(S,x,z));}
+function polyDist(x,z,P){let d=1e9;for(let i=0;i<P.length-1;i++){const[ax,az]=P[i],[bx,bz]=P[i+1],vx=bx-ax,vz=bz-az,l=vx*vx+vz*vz||1,u=clamp(((x-ax)*vx+(z-az)*vz)/l,0,1);d=Math.min(d,Math.hypot(x-ax-vx*u,z-az-vz*u));}return d;}
+function capTile(C,x,z){const water=(C.rivers||[]).some(R=>polyDist(x,z,R.p)<=R.w)||(C.lakes||[]).some(S=>inShape(S,x,z))||(C.moat&&(()=>{const[a,b,c,d]=C.moat.r;const o=x>=a-1&&x<=b+1&&z>=c-1&&z<=d+1,i=x>=a+1&&x<=b-1&&z>=c+1&&z<=d-1;return o&&!i;})());
+  if(isSeaXZ(x,z))return{x,z,water:true,road:false,zone:null,b:null,tree:false,ref:null};
+  if(isBeachXZ(x,z)&&!water)return{x,z,water:false,road:false,zone:null,b:null,tree:false,ref:null};
+  const pk=(C.parks||[]).find(S=>inShape(S,x,z));return{x,z,water,road:false,zone:null,b:null,tree:!water&&Math.random()<(pk?(pk.d||.55):C.tree),ref:null};}
+// the city's main avenues laid out at the start (axis-aligned stretches; each stops short of the expressway and the railway), and its district names
+function capSetup(C){const own=G.own;G.own=null;
+  for(const[x0,z0,x1,z1,rt]of C.roads||[]){const dx=Math.sign(x1-x0),dz=Math.sign(z1-z0),n=Math.max(Math.abs(x1-x0),Math.abs(z1-z0));
+    for(let i=0;i<=n;i++){const t=T(x0+dx*i,z0+dz*i);if(!t||t.rail||t.rca||t.rcov||(t.road&&t.rt==='h')||isSeaXZ(t.x,t.z))continue;const nb=[[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>T(t.x+a,t.z+b));if(nb.some(q=>q&&((q.road&&q.rt==='h')||q.rail)))continue;
+      t.road=true;t.rt=rt;t.sw='b';t.bk=false;t.tree=false;t.zone=null;}}
+  G.own=own;G.dists={};const ids=[];(C.dists||[]).forEach(([name],i)=>{const id=i+1;G.dists[id]={name,col:DIST_COLS[i%DIST_COLS.length],pol:{}};ids.push(id);});
+  for(const t of G.tiles){if(t.water)continue;let best=0,bd=26;(C.dists||[]).forEach(([,x,z],i)=>{const d=Math.hypot(t.x-x,t.z-z);if(d<bd){bd=d;best=ids[i];}});if(best)t.dt=best;}
+  distLabelsDirty=true;}
 let MAPT=(()=>{try{const m=localStorage.getItem('metrob_map');return MAPS[m]?m:'river';}catch(e){return 'river';}})();
-function genTile(x,z){const rx=OFF+48*.78+Math.sin((z-OFF)*.16)*3.5,lx=x-OFF+24,lz=z-OFF+24,lk=Math.hypot((lx-11)/7.5,(lz-13)/5.5)+Math.sin(lx*.9+lz*.7)*.12,
+function genTile(x,z){if(CAPS[MAPT])return capTile(CAPS[MAPT],x,z);const rx=OFF+48*.78+Math.sin((z-OFF)*.16)*3.5,lx=x-OFF+24,lz=z-OFF+24,lk=Math.hypot((lx-11)/7.5,(lz-13)/5.5)+Math.sin(lx*.9+lz*.7)*.12,
     l2=Math.hypot((x-OFF-78)/10,(z-OFF-74)/7)+Math.sin(x*.7-z*.5)*.1,l3=Math.hypot((x-OFF+30)/4.5,(z-OFF-66)/3.5)+Math.sin(x*1.3+z)*.1,
     l4=Math.hypot((x-OFF-40)/6,(z-OFF+40)/4.5)+Math.sin(x*.8+z*.6)*.12,l5=Math.hypot((x-OFF-90)/5,(z-OFF-10)/7)+Math.sin(x*.5-z*.9)*.12,l6=Math.hypot((x-OFF+50)/7,(z-OFF-20)/5)+Math.sin(x*.6+z*.4)*.12,l7=Math.hypot((x-OFF-32)/4.5,(z-OFF-37)/3.2)+Math.sin(x+z*.8)*.1,l8=Math.hypot((x-OFF-9)/3.4,(z-OFF-8)/2.6)+Math.sin(x*.9-z)*.1,
     rx2=OFF-14+Math.sin((z-OFF)*.12+1)*4,
@@ -517,7 +586,7 @@ function newGame(mode){
   G = {mode, money: mode==='sandbox'?1e9:60000, day:0, tax:10, tiles:[], unlocked:new Set(), ms:0, seed:Math.random(), own:defaultOwn(), curves:{}};
   for(let z=0;z<N;z++)for(let x=0;x<N;x++)G.tiles.push(genTile(x,z));
   // an expressway crosses the whole map: it is the city's link to the outside (connect streets to it, then add an interchange)
-  buildHwRoute();buildRailRoute();G.map=MAPT;
+  buildHwRoute();buildRailRoute();G.map=MAPT;if(CAPS[MAPT])capSetup(CAPS[MAPT]);G._elD=true;
   syncUnlocks();
 }
 // the intercity railway: crosses the whole map just north of the starting land; intercity trains run on it and stop at stations built beside it
@@ -764,7 +833,7 @@ function setTree(t){treeDirty=true;}
    The land rolls where nothing is built; within a few tiles of roads, rails, water, zones and buildings it eases down to level
    ground, so whatever you build sits flat (the way Cities: Skylines levels the ground under a road). */
 let hillDirty=true,hillMesh=null,hillT=0,HB=null,HH=null,hillMap='';
-const HILL_AMP={plains:.4,river:1.1,lakes:.9,delta:.8,forest:1.4};
+const HILL_AMP={plains:.4,river:1.1,lakes:.9,delta:.8,forest:1.4};for(const k in CAPS)HILL_AMP[k]=CAPS[k].hill;
 function hillAt(x,z){if(!HH)return 0;const u=clamp(x+N/2,0,N),v=clamp(z+N/2,0,N),i=Math.min(N-1,Math.floor(u)),j=Math.min(N-1,Math.floor(v)),fu=u-i,fv=v-j,W=N+1;
   const a=HH[j*W+i],b=HH[j*W+i+1],c=HH[(j+1)*W+i],d=HH[(j+1)*W+i+1];return a+(b-a)*fu+(c-a)*fv+(a-b-c+d)*fu*fv;}
 function buildHills(){hillDirty=false;hillT=performance.now();if(!G)return;const W=N+1,amp=(HILL_AMP[G.map||MAPT]??.6)*(gfxQ==='low'?0:1);
@@ -4136,7 +4205,7 @@ const snowR=new Float32Array(N*N);let snowWarn=false;
 function snowDay(){const sn=typeof weatherNow==='function'&&weatherNow()==='snow';let any=0;
   for(const t of G.tiles){if(!t.road||t.water)continue;const i=key(t);let v=snowR[i];v=sn?Math.min(1,v+.35):Math.max(0,v-.25);if(cov[i]&&cov[i].roadm)v=Math.max(0,v-.55);snowR[i]=v;if(v>.4)any++;}
   if(sn&&any>20&&!snowWarn){snowWarn=true;toast('Snow on the roads: traffic slows down. Road maintenance depots send their trucks to plough them',5500);feedPost('🚗❄️ Roads are icy out here, driving at a crawl. Where are the snow ploughs?','neg');}if(!sn)snowWarn=false;}
-const winterNow=()=>typeof seasonMode!=='undefined'&&seasonMode==='temperate'&&[11,0,1].includes(Math.floor(((G&&G.day)||0)/30)%12);
+const winterNow=()=>typeof seasonMode!=='undefined'&&seasonEff()==='temperate'&&!((CAPS[curMap()]||{}).nosnow)&&[11,0,1].includes(Math.floor(((G&&G.day)||0)/30)%12);
 /* ---------- loans: borrow from the bank, paid back monthly over five years ---------- */
 const LOANS=[[50000,.04],[150000,.05],[400000,.06]];
 function loanDay(){if(!G.loans||!G.loans.length||G.day%30)return;for(const l of G.loans)l.left-=Math.min(l.left,l.pay);G.loans=G.loans.filter(l=>l.left>.5);} // the payment itself is part of the monthly upkeep
@@ -7302,7 +7371,12 @@ function endTutSilently(){tutI=-1;$('tut').classList.remove('show');document.que
 /* main menu skyline: drawn by the early boot script right after the menu markup */
 if(/Electron/i.test(navigator.userAgent)){$('mExit').style.display='';$('mExit').onclick=()=>{try{save();}catch(e){}window.close();};}
 function mapPicker(){const el=$('mMap');if(!el)return;el.innerHTML=`Map: ${MAPS[MAPT][0]} ▸<small>${MAPS[MAPT][1]}</small>`;
-  el.onclick=()=>{const K=Object.keys(MAPS);MAPT=K[(K.indexOf(MAPT)+1)%K.length];try{localStorage.setItem('metrob_map',MAPT);}catch(e){}mapPicker();};}
+  el.onclick=()=>openMaps();}
+// the map list: the landscapes first, then the real coastal cities
+function openMaps(){const card=document.querySelector('#menu .mcard');let el=$('mapList');if(el){el.remove();card.classList.remove('scnmode');fitMenu();return;}
+  const d=document.createElement('div');d.id='mapList';card.classList.add('scnmode');const row=k=>`<button data-map="${k}"${k===MAPT?' class="on"':''}>${k===MAPT?'✓ ':''}${MAPS[k][0]}<small>${MAPS[k][1]}</small></button>`;
+  d.innerHTML='<div class="mlab" style="display:block!important">Landscapes</div>'+Object.keys(MAPS).filter(k=>!CAPS[k]).map(row).join('')+'<div class="mlab" style="display:block!important">Real cities by the sea</div>'+Object.keys(CAPS).map(row).join('')+'<button class="back" id="mapBack">← Back</button>';
+  $('mScn').after(d);$('mapBack').onclick=()=>openMaps();fitMenu();d.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{MAPT=b.dataset.map;try{localStorage.setItem('metrob_map',MAPT);}catch(e){}d.remove();card.classList.remove('scnmode');mapPicker();fitMenu();});}
 mapPicker();
 $('mSand').onclick=()=>start('sandbox');$('mCareer').onclick=()=>start('career');$('mScn').onclick=()=>openScn();$('mCont').onclick=()=>start(null);
 let hiGfx=true;$('mGfx').onclick=()=>{gfxQ={ultra:'high',high:'low',low:'ultra'}[gfxQ];try{localStorage.setItem('metrob_gfx',gfxQ);}catch(e){}applyGfx();};
@@ -7360,25 +7434,29 @@ const RealWx=(()=>{const K='metrob_rwx';let st=null,last=-1e9,busy=false;try{st=
 const RAIN_N=2600,rainGeo=new THREE.BufferGeometry(),rainPos=new Float32Array(RAIN_N*6);rainGeo.setAttribute('position',new THREE.BufferAttribute(rainPos,3));
 const rain=new THREE.LineSegments(rainGeo,new THREE.LineBasicMaterial({color:0xc8d6e4,transparent:true,opacity:0,depthWrite:false}));rain.frustumCulled=false;scene.add(rain);
 const rainSeed=new Float32Array(RAIN_N*3);for(let i=0;i<RAIN_N*3;i++)rainSeed[i]=Math.random();
-function weatherAt(day){const d=Math.floor((day||0)/20),h=(d*2654435761>>>0)%10,m=Math.floor((day||0)/30)%12;
+// a real city brings its own climate: tropical cities never get snow, the desert city is dry and hot all year (the Seasons setting still turns tints on or off)
+function seasonEff(){const C=CAPS[curMap()];if(!C||!C.clim)return seasonMode;if(C.clim==='desert')return'desert';return seasonMode==='off'?'off':C.clim;}
+function weatherAt(day){const d=Math.floor((day||0)/20),h=(d*2654435761>>>0)%10,m=Math.floor((day||0)/30)%12,seasonMode=seasonEff(),C=CAPS[curMap()];
+  if(seasonMode==='desert')return h<9?'clear':'cloudy';
   // tropical seasons: dry months (Dec–May) rarely rain, wet months (Jun–Nov) often do
   if(seasonMode==='tropical'){const wet=m>=5&&m<=10;return wet?(h<3?'clear':h<5?'cloudy':'rain'):(h<8?'clear':h<9?'cloudy':'rain');}
-  if(seasonMode==='temperate'&&(m===11||m<=1))return h<4?'clear':h<7?'cloudy':'snow';
+  if(seasonMode==='temperate'&&(m===11||m<=1)&&!(C&&C.nosnow))return h<4?'clear':h<7?'cloudy':'snow';
   return h<6?'clear':h<8?'cloudy':'rain';}
 /* seasons (Settings → City): tint the grass and the trees through the year; temperate winters bring snow */
 let seasonMode=(()=>{try{return localStorage.getItem('metrob_season')||'off';}catch(e){return 'off';}})(),_seaK='';
-function seasonAt(day){const y=((day||0)%360)/360;if(seasonMode==='temperate'){const bump=(c,w)=>{let d=Math.abs(y-c);d=Math.min(d,1-d);return Math.max(0,1-d/w);};return{autumn:bump(.79,.11),winter:bump(.04,.1),spring:bump(.29,.1)};}
+function seasonAt(day){const y=((day||0)%360)/360,seasonMode=seasonEff();if(seasonMode==='desert')return{desert:1};if(seasonMode==='temperate'){const bump=(c,w)=>{let d=Math.abs(y-c);d=Math.min(d,1-d);return Math.max(0,1-d/w);};return{autumn:bump(.79,.11),winter:bump(.04,.1),spring:bump(.29,.1)};}
   if(seasonMode==='tropical'){let d=Math.abs(y-.29);d=Math.min(d,1-d);return{dry:Math.max(0,1-d/.2)};}return{};}
-function applySeason(){if(!G||typeof SEAU==='undefined')return;const S=seasonAt(G.day),k=seasonMode+Object.values(S).map(v=>v.toFixed(2)).join();if(k===_seaK)return;_seaK=k;
+function applySeason(){if(!G||typeof SEAU==='undefined')return;const S=seasonAt(G.day),k=seasonEff()+curMap()+Object.values(S).map(v=>v.toFixed(2)).join();if(k===_seaK)return;_seaK=k;
   let gc=null,gf=0,tc=null,tf=0;
   if(S.autumn){tc=new THREE.Color(0xd9822b);tf=S.autumn*.85;gc=new THREE.Color(0x9c9a55);gf=S.autumn*.18;}
   if(S.winter){tc=new THREE.Color(0xe6edf2);tf=S.winter*.75;gc=new THREE.Color(0xeef3f7);gf=S.winter*.85;}
   if(S.spring){tc=new THREE.Color(0x8fd15a);tf=S.spring*.5;gc=new THREE.Color(0x7cbf4a);gf=S.spring*.25;}
   if(S.dry){gc=new THREE.Color(0xb3a868);gf=S.dry*.28;tc=new THREE.Color(0x9a9a4a);tf=S.dry*.3;}
+  if(S.desert){gc=new THREE.Color(0xd2b27e);gf=.7;tc=new THREE.Color(0x8f9a58);tf=.35;}
   if(gc)SEAU.uSeaG.value.copy(gc);SEAU.uSeaGF.value=gf;if(tc)SEAU.uSeaT.value.copy(tc);SEAU.uSeaTF.value=tf;SEAU.uSeaPF.value=S.winter?tf:0;}
 function weatherNow(){if(weatherMode==='real'){const r=RealWx.get();if(r)return r.w;return G?weatherAt(G.day):'clear';}if(weatherMode!=='auto')return weatherMode;if(!G)return"clear";return weatherAt(G.day);}
 // temperature (°C) for the season, time of day and sky
-function tempNow(day,w){if(weatherMode==='real'){const r=RealWx.get();if(r)return r.temp;}const m=Math.floor((day||0)/30)%12,season=seasonMode==='temperate'?[-2,0,6,12,17,22,25,24,19,12,6,1][m]:[27,28,30,32,33,31,29,29,29,29,28,27][m],h=clock*24,diurnal=-3.2*Math.cos((h-14)/24*Math.PI*2);return Math.round(season+diurnal-(w==='rain'?3:w==='cloudy'?1:0));}
+function tempNow(day,w){if(weatherMode==='real'){const r=RealWx.get();if(r)return r.temp;}const m=Math.floor((day||0)/30)%12,se=seasonEff(),C=CAPS[curMap()],season=se==='desert'?[19,21,24,29,33,35,37,37,34,30,25,21][m]:(se==='temperate'||(C&&C.clim==='temperate'))?(C&&C.nosnow?[11,12,14,16,18,21,23,24,22,18,14,12]:[-2,0,6,12,17,22,25,24,19,12,6,1])[m]:[27,28,30,32,33,31,29,29,29,29,28,27][m],h=clock*24,diurnal=-3.2*Math.cos((h-14)/24*Math.PI*2);return Math.round(season+diurnal-(w==='rain'?3:w==='cloudy'?1:0));}
 function updateWeather(dt){if(weatherMode==='real')RealWx.tick();const w=weatherNow(),snow=w==='snow',wantRain=w==='rain'||snow?1:0,wantCloud=w==='clear'?0:1;cloudF+=(wantCloud-cloudF)*Math.min(1,dt*.4);wetF+=((wantRain&&!snow?1:Math.max(0,wetF-.0001))-wetF)*Math.min(1,dt*(wantRain?.25:.05));
   const rf=rain.material.opacity=wantRain?Math.min(.55,rain.material.opacity+dt*.3):Math.max(0,rain.material.opacity-dt*.5);rain.visible=rf>.01&&hiGfx;rain.material.color.setHex(snow?0xffffff:0xc8d6e4);
   if(rain.visible){const R=Math.max(6,Math.min(30,cam.dist*.9)),H=R*.9,len=.05+R*.012;for(let i=0;i<RAIN_N;i++){const sx=rainSeed[i*3],sz=rainSeed[i*3+1];const tn=performance.now();let sy=(rainSeed[i*3+2]-tn*(snow?.00008:.00045)*(1+sx*.3))%1;if(sy<0)sy+=1;
