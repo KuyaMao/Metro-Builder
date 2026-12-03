@@ -1,6 +1,7 @@
 """Generates Metro Builder's own music, ambience loops and sound effects (all original, synthesized here) and packs them
 into game/audiopack.js as Ogg Vorbis data URLs.  usage: python tools/gen_audio.py
 Needs numpy, scipy and ffmpeg with libvorbis."""
+import sys
 import numpy as np, subprocess, base64, pathlib, tempfile, os
 from scipy.signal import butter, sosfilt, fftconvolve
 
@@ -175,11 +176,30 @@ def amb_night(d=24):
             put(x, pan(s, p), at); at += per
     return norm(loopify(reverb(x, 1.8, .35, 5000)), .55)
 def amb_rain(d=24):
-    n = int((d + 2) * SR); r = bp(pink(n), 400, 9000) * .4 + lp(brown(n), 300) * .2; x = np.stack([r, np.roll(r, 2000)])
-    for _ in range(int(d * 60)):
-        at = rng.random() * d; t = t_(.02); s = bp(noise(len(t)), 2000, 9000) * np.exp(-t * 300) * (.1 + .3 * rng.random())
-        put(x, pan(s, rng.random() * 2 - 1), at)
-    return norm(loopify(x), .65)
+    # natural rain: a soft wash (mostly low-mid, no high hiss), thousands of tiny drops on leaves and pavement,
+    # little bubble "plips" in puddles, a few heavier drips from gutters, a slow rise and fall with the gusts
+    n = int((d + 2) * SR); t = np.arange(n) / SR
+    gust = lp(noise(n), .15, 1); gust = .78 + .22 * gust / (np.abs(gust).max() + 1e-9)
+    x = np.zeros((2, n))
+    for ch in range(2):
+        wash = lp(hp(pink(n), 250), 4200, 2) * .5 + lp(brown(n), 220) * .08 + bp(noise(n), 5000, 9000) * .012
+        # drop patter: random impulses (with random strength) rung through a few soft resonances
+        pat = np.zeros(n)
+        for lo, hi, rate, a in ((700, 1600, 900, .7), (1500, 3200, 1600, .75), (3000, 6000, 1100, .4)):
+            k = rng.poisson(rate * n / SR); idx = rng.integers(0, n, k); amp = rng.lognormal(-1.2, .7, k)
+            imp = np.zeros(n); np.add.at(imp, idx, amp); pat += bp(imp, lo, hi, 2) * a
+        x[ch] = (wash + pat * .55) * gust
+    # puddle bubbles: short rising tones that die away quickly
+    for _ in range(int(d * 55)):
+        at = rng.random() * d; dur = .025 + rng.random() * .03; tt = t_(dur); f0 = 1100 + rng.random() * 2200
+        s = np.sin(2 * np.pi * np.cumsum(f0 * (1 + .35 * tt / dur)) / SR) * np.exp(-tt * (90 + rng.random() * 80)) * (.02 + .05 * rng.random())
+        put(x, pan(s, rng.random() * 1.6 - .8), at)
+    # gutter drips close by
+    for _ in range(int(d * 1.2)):
+        at = rng.random() * d; tt = t_(.12); f0 = 520 + rng.random() * 380
+        s = np.sin(2 * np.pi * np.cumsum(f0 * (1 + .6 * np.exp(-tt * 40))) / SR) * np.exp(-tt * 38) * .09
+        put(x, pan(s, rng.random() * 1.2 - .6), at)
+    x = loopify(reverb(x, 1.2, .18, 3500)); return x * (.04 / np.sqrt((x ** 2).mean()))  # as loud as before, not louder
 def amb_sea(d=28):
     n = int((d + 2) * SR); t = np.arange(n) / SR; x = np.zeros((2, n))
     for k in range(6):
@@ -240,6 +260,16 @@ if __name__ == '__main__':
         ('mus_breeze', 112, 'G maj', [(0, [0, 4, 7]), (5, [0, 4, 7]), (9, [0, 3, 7]), (7, [0, 4, 7, 10])], 56, marimba, 'brush', pluck, 12, 4, .12, 0),
     ]
     files = {}
+    # --only a,b : remake just those sounds and keep every other file as it is (the pack is rebuilt from all of them)
+    only = sys.argv[sys.argv.index('--only') + 1].split(',') if '--only' in sys.argv else None
+    if only:
+        for name, fn in [('amb_traffic', amb_traffic), ('amb_birds', amb_birds), ('amb_night', amb_night), ('amb_rain', amb_rain), ('amb_sea', amb_sea)]:
+            if name in only: x = fn(); ogg(x, out / f'{name}.ogg', 1); print(name, 'remade')
+        order = [m[0] for m in M] + ['amb_traffic', 'amb_birds', 'amb_night', 'amb_rain', 'amb_sea'] + sorted(q.stem for q in out.glob('sfx_*.ogg'))
+        files = {k: out / f'{k}.ogg' for k in order}
+        items = [f'"{k}":"data:audio/ogg;base64,{base64.b64encode(p.read_bytes()).decode()}"' for k, p in files.items()]
+        (root / 'game/audiopack.js').write_text('/* Metro Builder audio: original music, ambience and sound effects, synthesized by tools/gen_audio.py */\nwindow.AUDIOPACK={' + ',\n'.join(items) + '};\n')
+        print('audiopack', (root / 'game/audiopack.js').stat().st_size // 1024, 'KB'); sys.exit(0)
     for name, bpm, key, prog, bars, ins, dr, mel, octv, seed, sw, cr in M:
         x = song(name, bpm, key, prog, bars, ins, dr, mel, octv, seed, sw, cr); p = out / f'{name}.ogg'; ogg(x, p, 3); files[name] = p
         print(name, round(x.shape[1] / SR), 's', p.stat().st_size // 1024, 'KB')
