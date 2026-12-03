@@ -2160,7 +2160,7 @@ const diaH=r=>ICH_H*clamp((2.5-Math.abs(r))/2,0,1);
 /* diamond ramp centre line in the ramp's frame (d along the highway, r to its right): it leaves the highway as a lane beside it
    (RL, after a deceleration lane drawn on the tiles before), eases outward on a long S and meets the crossing road square at its
    terminal (r = DIA_T). oh: where the car enters (its lateral offset when it reaches the junction tile). */
-const RL=.555,RW=.16;// ramp half-width: two cars side by side (about one highway carriageway less the shoulder)
+const RW=.16,RW0=.105,RL=.45+RW;// RW0: a ramp still running on a highway lane is one lane wide// ramp half-width: two cars side by side (about one highway carriageway less the shoulder)
 const diaOff=(oh,e,hT,TT=DIA_T)=>{const d0=-1.42,d1=-e-.14,P=[[-1.5,oh,0]];for(const f of[0,.18,.36,.54,.72,.88,1]){const q=f*f*(3-2*f);P.push([d0+(d1-d0)*f,RL+(TT-.01-RL)*q,hT*q]);}P.push([-e,TT,hT]);return P;};
 function crSample(P,k){const pts=[],n=P.length;for(let i=0;i<n-1;i++){const a=P[Math.max(0,i-1)],b0=P[i],c=P[i+1],d=P[Math.min(n-1,i+2)];for(let q=0;q<k;q++){const t=q/k,t2=t*t,t3=t2*t;pts.push(b0.map((_,j)=>.5*((2*b0[j])+(-a[j]+c[j])*t+(2*a[j]-5*b0[j]+4*c[j]-d[j])*t2+(-a[j]+3*b0[j]-3*c[j]+d[j])*t3)));}}pts.push(P[n-1].slice());return pts;}
 function diaPath(J,X,Y,o){const I=ichgInfo(J);if(!I)return null;const xg=roadGeo(I.X[0]),Cc=xg.C,ox0=Math.max(.06,(rtOf(I.X[0]).lo||[.07])[0]),ck=key(J)+'|'+key(X)+'|'+key(Y)+'|'+Math.abs(o).toFixed(3)+(J.ixv||'');if(_diaC[ck])return _diaC[ck];
@@ -2267,13 +2267,20 @@ function stkRamps(J,I,out){const D=(g,c)=>out.bdet.push([g,c]),P=(g,c)=>out.road
   const geo=(pos)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pos),3));g.computeVertexNormals();return g;};
   for(const Q of moves){const n=Q.W.length,loc=[],Ed=[],Eo=[],NN=[];
     // frame coordinates of each sample (to know where the ramp is still inside a carriageway)
-    for(let i=0;i<n;i++){const a=Q.W[Math.max(0,i-1)],b=Q.W[Math.min(n-1,i+1)],tx=b[0]-a[0],tz=b[1]-a[1],l=Math.hypot(tx,tz)||1,nx=-tz/l,nz=tx/l;NN.push([nx,nz]);Ed.push([Q.W[i][0]+nx*RW,Q.W[i][1]+nz*RW]);Eo.push([Q.W[i][0]-nx*RW,Q.W[i][1]-nz*RW]);
-      const ux=Q.W[i][0]-cx,uz=Q.W[i][1]-cz;loc.push([ux,uz]);}
+    for(let i=0;i<n;i++){const a=Q.W[Math.max(0,i-1)],b=Q.W[Math.min(n-1,i+1)],tx=b[0]-a[0],tz=b[1]-a[1],l=Math.hypot(tx,tz)||1,nx=-tz/l,nz=tx/l;NN.push([nx,nz]);
+      const ux=Q.W[i][0]-cx,uz=Q.W[i][1]-cz;loc.push([ux,uz]);
+      // one lane wide while it is still on the highway's outer lane, widening to the full two-car ramp as it moves off,
+      // so the ramp never spreads over the highway's other lane
+      const ax=Math.abs(ux),az=Math.abs(uz),lat=ax>.45?az:az>.45?ax:9,hw=RW0+(RW-RW0)*smo(clamp((lat-.345)/(.45+RW-.345),0,1));
+      Ed.push([Q.W[i][0]+nx*hw,Q.W[i][1]+nz*hw]);Eo.push([Q.W[i][0]-nx*hw,Q.W[i][1]-nz*hw]);}
     // inside a carriageway (the ramp's start on the lane and its end after the merge): drawn by the highway itself
-    const inside=i=>{const[ux,uz]=loc[i],ax=Math.abs(ux),az=Math.abs(uz);return (az<.45-RW+.01&&ax>.45)||(ax<.45-RW+.01&&az>.45);};
+    const inside=i=>{const[ux,uz]=loc[i],ax=Math.abs(ux),az=Math.abs(uz);return (az<.45-RW0+.01&&ax>.45)||(ax<.45-RW0+.01&&az>.45);};
     let i0=0;while(i0<n-1&&inside(i0))i0++;let i1=n-1;while(i1>0&&inside(i1))i1--;i0=Math.max(0,i0-1);i1=Math.min(n-1,i1+1);
-    const top=[],lnA=[],lnB=[],par=[],walls=[],skirt=[];
+    const top=[],lnA=[],lnB=[],par=[],walls=[],skirt=[],lnC=[];let accC=0;
     for(let i=i0;i<i1;i++){const ya=Y0+Q.H[i],yb=Y0+Q.H[i+1],A0=Ed[i],A1=Ed[i+1],B0=Eo[i],B1=Eo[i+1];
+      // two lanes: a dashed centre line where the ramp is at its full width
+      {const sl=Math.hypot(Q.W[i+1][0]-Q.W[i][0],Q.W[i+1][1]-Q.W[i][1]),wd=Math.hypot(A0[0]-B0[0],A0[1]-B0[1]);if(accC%.15<.075&&wd>RW*1.8){const n0=NN[i],n1=NN[i+1],c0=Q.W[i],c1=Q.W[i+1],w=.006;
+        lnC.push(c0[0]+n0[0]*w,ya+.0007,c0[1]+n0[1]*w,c0[0]-n0[0]*w,ya+.0007,c0[1]-n0[1]*w,c1[0]-n1[0]*w,yb+.0007,c1[1]-n1[1]*w,c0[0]+n0[0]*w,ya+.0007,c0[1]+n0[1]*w,c1[0]-n1[0]*w,yb+.0007,c1[1]-n1[1]*w,c1[0]+n1[0]*w,yb+.0007,c1[1]+n1[1]*w);}accC+=sl;}
       top.push(A0[0],ya,A0[1],B0[0],ya,B0[1],B1[0],yb,B1[1],A0[0],ya,A0[1],B1[0],yb,B1[1],A1[0],yb,A1[1]);
       for(const[E0,E1,o,L]of[[A0,A1,-1,lnA],[B0,B1,1,lnB]]){const n0=NN[i],n1=NN[i+1],w=.012*o;const p0=[E0[0]+n0[0]*w,E0[1]+n0[1]*w],p1=[E1[0]+n1[0]*w,E1[1]+n1[1]*w];L.push(E0[0],ya+.0006,E0[1],p0[0],ya+.0006,p0[1],p1[0],yb+.0006,p1[1],E0[0],ya+.0006,E0[1],p1[0],yb+.0006,p1[1],E1[0],yb+.0006,E1[1]);}
       const hm=(Q.H[i]+Q.H[i+1])/2;
@@ -2283,7 +2290,7 @@ function stkRamps(J,I,out){const D=(g,c)=>out.bdet.push([g,c]),P=(g,c)=>out.road
         else{for(const[E0,E1]of[[A0,A1],[B0,B1]])wall2(skirt,E0,E1,ya-.045,ya,yb-.045,yb);
           // deck underside
           skirt.push(A0[0],ya-.045,A0[1],B1[0],yb-.045,B1[1],B0[0],ya-.045,B0[1],A0[0],ya-.045,A0[1],A1[0],yb-.045,A1[1],B1[0],yb-.045,B1[1]);}}}
-    if(top.length){P(upGeo(top),RCOL.asp);P(upGeo(lnA),RCOL.wht);P(upGeo(lnB),RCOL.wht);}
+    if(top.length){P(upGeo(top),RCOL.asp);P(upGeo(lnA),RCOL.wht);P(upGeo(lnB),RCOL.wht);if(lnC.length)P(upGeo(lnC),RCOL.wht);}
     if(par.length)D(geo(par),PAR);if(walls.length)D(geo(walls),CON);if(skirt.length)D(geo(skirt),0xb0aa9f);
     // piers about every half tile where the deck is high, never on a carriageway or on top of a lower ramp
     let acc=.25;for(let i=i0;i<i1;i++){acc+=Q.S[i+1]-Q.S[i];const h=Q.H[i];if(acc<.5||h<.1)continue;const[x,z]=Q.W[i],ux=x-cx,uz=z-cz;
@@ -2511,7 +2518,10 @@ function ichgParts(J,I,out){if(hhJ(J)){const az=I.X[0].x===J.x;out.bdet.push([ne
         for(let i=jb+4;i<jg-1;i+=3){if(ri(i)-hwE<.05)continue;const u=Ei[i],a=pt(u[0],hwE+.008),b=pt(Ei[Math.max(jb,i-2)][0],u[1]-.006),dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1,w=.005,px=-dz/l*w,pz=dx/l*w,y=HH[i]+.0008;P(upGeo([a[0]+px,y,a[1]+pz,b[0]+px,y,b[1]+pz,b[0]-px,y,b[1]-pz,a[0]+px,y,a[1]+pz,b[0]-px,y,b[1]-pz,a[0]-px,y,a[1]-pz]),RCOL.wht);}
         // edge lines: the outer one from the taper on, the inner one once clear of the highway; beside the crossing road the near one is a dashed merge line
         const nearRd=(E,i)=>Math.abs(E[i][0])<Cc+.03&&E[i][1]>.45&&E[i][1]<XE,e1=mouth?j1:j1-1;
-        let jl=jb;while(jl<j1&&ri(jl)<hwE+.012)jl++;for(const[E,E2,s0]of[[Eo,mixE(Eo,Ei,.06),ja],[Ei,mixE(Ei,Eo,.06),jl]]){band(E,E2,HH,HH,RCOL.wht,s0,e1,.0005,null,i=>!nearRd(E,i));band(E,E2,HH,HH,RCOL.wht,s0,e1,.0005,null,i=>nearRd(E,i)&&(i>>1)%2===0);}
+        let jl=jb;while(jl<j1&&ri(jl)<hwE+.012)jl++;
+        // two lanes: a dashed line down the middle once the ramp is clear of the highway
+        {const SL=[0];for(let i=1;i<n;i++)SL.push(SL[i-1]+Math.hypot(S[i][0]-S[i-1][0],S[i][1]-S[i-1][1]));band(mixE(A,B,.488),mixE(A,B,.512),HH,HH,RCOL.wht,jl,Math.max(jl,e1-2),.0007,null,i=>SL[i]%.15<.075);}
+        for(const[E,E2,s0]of[[Eo,mixE(Eo,Ei,.06),ja],[Ei,mixE(Ei,Eo,.06),jl]]){band(E,E2,HH,HH,RCOL.wht,s0,e1,.0005,null,i=>!nearRd(E,i));band(E,E2,HH,HH,RCOL.wht,s0,e1,.0005,null,i=>nearRd(E,i)&&(i>>1)%2===0);}
         if(!mouth){const Er=A.map((q,i)=>Math.abs(q[0])<Math.abs(B[i][0])?q:B[i]),sgn=Math.sign(S[j1][0])||1,dd=sgn*(Cc-.004);let f0=-1;for(let i=Math.floor((jb+j1)/2);i<=j1;i++)if(Er[i][1]>.45&&Er[i][1]<XE&&Math.abs(Er[i][0])-Cc<.3){f0=i;break;}
           if(f0>=0){const fN=Math.max(f0,Er.findIndex((q,i)=>i>=f0&&Math.abs(q[0])<=Cc+.002));if(fN>=f0){const R2=Er.map(q=>[dd,q[1]]),H2=Er.map(q=>Y0+diaH(q[1])-.0004);band(R2,Er,H2,HH,RCOL.asp,fN,j1,-.0002);}}
           // apron from the end of the loop to the bridge deck, so no gap is left at the deck's corner
@@ -2554,6 +2564,11 @@ function ichgParts(J,I,out){if(hhJ(J)){const az=I.X[0].x===J.x;out.bdet.push([ne
       const mix=(P1,P2,t)=>P1.map((q,i)=>[q[0]+(P2[i][0]-q[0])*t,q[1]+(P2[i][1]-q[1])*t]),mixH=(H1,H2,t)=>H1.map((h,i)=>h+(H2[i]-h)*t);
       band(A,B,HA,HB,RCOL.asp);
       const nl=n-3;band(A,mix(A,B,.06),HA,mixH(HA,HB,.06),RCOL.wht,0,nl,.0005);band(mix(A,B,.94),B,mixH(HA,HB,.94),HB,RCOL.wht,0,nl,.0005);
+      // two lanes: a dashed line down the middle
+      {const M1=mix(A,B,.488),M2=mix(A,B,.512),H1=mixH(HA,HB,.488),H2=mixH(HA,HB,.512),pos=[];let acc=0;
+        for(let i=0;i<nl;i++){const sl=Math.hypot(S[i+1][0]-S[i][0],S[i+1][1]-S[i][1]);if(acc%.15<.075&&acc>.05){const a0=pt(M1[i][0],M1[i][1]),b0=pt(M2[i][0],M2[i][1]),a1=pt(M1[i+1][0],M1[i+1][1]),b1=pt(M2[i+1][0],M2[i+1][1]),y0=(H1[i]+H2[i])/2+.0007,y1=(H1[i+1]+H2[i+1])/2+.0007;
+          pos.push(a0[0],y0,a0[1],b0[0],y0,b0[1],b1[0],y1,b1[1],a0[0],y0,a0[1],b1[0],y1,b1[1],a1[0],y1,a1[1]);}acc+=sl;}
+        if(pos.length)P(upGeo(pos),RCOL.wht);}
       // the last stretch reaches the crossing road's carriageway edge
       {const[d,r]=S[n-1],dd=DBL?-m*(DB_R+.08):-m*(Cc-.004),q=[[d,r+RW],[d,r-RW],[dd,r-RW],[dd,r+RW]].map(([a,b])=>pt(a,b)),hh=[HA[n-1],HB[n-1],Y0+diaH(r-RW),Y0+diaH(r+RW)];
         P(upGeo([q[0][0],hh[0],q[0][1],q[1][0],hh[1],q[1][1],q[2][0],hh[2],q[2][1],q[0][0],hh[0],q[0][1],q[2][0],hh[2],q[2][1],q[3][0],hh[3],q[3][1]]),RCOL.asp);
