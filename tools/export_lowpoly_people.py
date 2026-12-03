@@ -81,10 +81,22 @@ for f in sorted(src.glob('*.glb')):
     qc = np.round(cols * 255).astype(int); keys = [tuple(c) for c in qc]
     from collections import Counter
     fc = Counter(keys[i] for i in np.where(face)[0]).most_common(1); skin = {fc[0][0]} if fc else set()
+    # recolourable parts, so each person dresses differently: the main colour of the hair (2), the top (3) and the bottom (4);
+    # small details (eyes, buttons, belts, shoes, second colours) keep the pack's own colours
+    Yn = pos[:, 1] / (H * k); vc = np.array([1 if kk in skin else 0 for kk in keys])
+    armv = seg[:, 0] >= 8
+    regions = ((2, (Yn > .86)), (3, ((Yn > crotch + .03) & (Yn <= .86)) | armv), (4, (Yn > .07) & (Yn <= crotch + .03) & ~armv))
+    for cl, m in regions:
+        m = m & (vc == 0)
+        if not m.any(): continue
+        dom = Counter(keys[i] for i in np.where(m)[0]).most_common(1)[0][0]
+        if cl == 3 and dom in skin: continue
+        vc[m & np.array([kk == dom for kk in keys])] = cl
     pal = []; pidx = {}; pi = []
-    for kk in keys:
-        if kk not in pidx: pidx[kk] = len(pal); c = [x / 255 for x in kk]; pal.append([c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2, 1 if kk in skin else 0])
-        pi.append(pidx[kk])
+    for i, kk in enumerate(keys):
+        key = (kk, int(vc[i]))
+        if key not in pidx: pidx[key] = len(pal); c = [x / 255 for x in kk]; pal.append([c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2, int(vc[i])])
+        pi.append(pidx[key])
     mn3, mx3 = pos.min(0), pos.max(0); buf = bytearray()
     for i in range(len(pos)):
         q = [int(round((pos[i, j] - mn3[j]) / (mx3[j] - mn3[j] + 1e-9) * 65535)) - 32768 for j in range(3)]
