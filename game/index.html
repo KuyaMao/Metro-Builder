@@ -1697,8 +1697,10 @@ function roadParts(t,out){const i0=out.road.length,j0=out.bdet?out.bdet.length:0
   if(t._ramp&&!t._ramp[5]&&roadGeo(t).r===RT.b&&((t._ramp[4]===1&&!isKL((T(t.x+t._ramp[0],t.z+t._ramp[1])||{}).ixv))||(t._ramp[4]===2&&(T(t.x+2*t._ramp[0],t.z+2*t._ramp[1])||{}).ixv==='p'))){const[dx,dz]=t._ramp,X=wx(t.x),Z=wx(t.z),sT=t._ramp[4]-ixTT(t._ramp[4]===1?T(t.x+dx,t.z+dz):T(t.x+2*dx,t.z+2*dz)),mw=RT.b.med+.012;
     clipOut(out,i0,j0,(x,z)=>Math.abs((x-X)*-dz+(z-Z)*dx)>=mw,c=>c===RCOL.med||c===RCOL.curb);
     // redraw the median in short pieces that follow the slope, leaving the opening
-    const Jm=T(t.x+dx,t.z+dz),ow=Jm&&Jm.ixv==='k'?-1:Jm&&Jm.ixv==='d'?DB_R+.12:.19;for(let a=-.5;a<.5-1e-6;a+=.1){const b=a+.1;if(b>sT-ow&&a<sT+ow)continue;const m=(a+b)/2,px=X+dx*m,pz=Z+dz*m,h=.012+rampAt(t,px,pz),ang=Math.atan2(dx,dz),w=RT.b.med*2;
-      out.road.push([new THREE.BoxGeometry(w,.012,.1).rotateY(ang).translate(px,h+.006,pz),RCOL.curb],[new THREE.BoxGeometry(w-.016,.0135,.1).rotateY(ang).translate(px,h+.007,pz),RCOL.med]);}}}
+    const Jm=T(t.x+dx,t.z+dz),ow=Jm&&Jm.ixv==='k'?-1:Jm&&Jm.ixv==='d'?DB_R+.12:.19;for(let a=-.5;a<.5-1e-6;a+=.1){const b=a+.1;if(b>sT-ow&&a<sT+ow)continue;const m=(a+b)/2,px=X+dx*m,pz=Z+dz*m,ang=Math.atan2(dx,dz),w=RT.b.med*2;
+      // every corner lifted by the ramp's own height there, so the pieces join into one smooth rising island (no steps)
+      const lift=g=>{const P=g.attributes.position;for(let k=0;k<P.count;k++)P.setY(k,P.getY(k)+rampAt(t,P.getX(k),P.getZ(k)));g.computeVertexNormals();return g;};
+      out.road.push([lift(new THREE.BoxGeometry(w,.012,.1).rotateY(ang).translate(px,.018,pz)),RCOL.curb],[lift(new THREE.BoxGeometry(w-.016,.0135,.1).rotateY(ang).translate(px,.019,pz)),RCOL.med]);}}}
 // drop the triangles of the geometry added since (i0,j0) whose centre fails keep(x,z)
 /* cut a band out of the geometry: triangles whose centroid lies in zone(x,z) lose the part with lo<sf(x,z)<hi
    (triangles are split exactly at the band edges, so long strips get a clean opening) */
