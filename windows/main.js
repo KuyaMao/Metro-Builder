@@ -1,6 +1,46 @@
 // Metro Builder for Windows: a full-screen window around the offline game file.
-const { app, BrowserWindow, Menu, globalShortcut, shell } = require('electron');
+const { app, BrowserWindow, Menu, globalShortcut, shell, ipcMain } = require('electron');
 const path = require('path');
+const fs = require('fs');
+const { spawn } = require('child_process');
+
+// Spotify in the radio: the game controls the Spotify desktop app (full songs, its own shuffle and repeat) through Windows' media
+// session, with a small PowerShell helper (smtc.ps1) that keeps running and answers one JSON line per command
+let sp = null, spBuf = '', spQ = [];
+function spStart() {
+  if (sp || process.platform !== 'win32') return sp;
+  try {
+    const f = path.join(app.getPath('temp'), 'metrobuilder-smtc.ps1');
+    fs.writeFileSync(f, fs.readFileSync(path.join(__dirname, 'smtc.ps1')));
+    sp = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', f], { windowsHide: true });
+    sp.stdout.setEncoding('utf8');
+    sp.stdout.on('data', d => { spBuf += d; let i; while ((i = spBuf.indexOf('\n')) >= 0) { const l = spBuf.slice(0, i).trim(); spBuf = spBuf.slice(i + 1); if (!l) continue; const q = spQ.shift(); if (q) { clearTimeout(q.t); try { q.res(JSON.parse(l)); } catch (e) { q.res({ ok: false, err: 'bad answer' }); } } } });
+    const dead = () => { sp = null; spBuf = ''; for (const q of spQ.splice(0)) { clearTimeout(q.t); q.res({ ok: false, err: 'helper stopped' }); } };
+    sp.on('exit', dead); sp.on('error', dead);
+  } catch (e) { sp = null; }
+  return sp;
+}
+function spCmd(line) {
+  return new Promise(res => {
+    if (!spStart()) return res({ ok: false, err: 'unavailable' });
+    const q = { res, t: setTimeout(() => { const i = spQ.indexOf(q); if (i >= 0) spQ.splice(i, 1); res({ ok: false, err: 'timeout' }); }, 9000) };
+    spQ.push(q); sp.stdin.write(line.replace(/[\r\n]/g, ' ') + '\n');
+  });
+}
+const SP_CMD = /^(state|toggle|play|pause|next|prev|shuffle (on|off)|repeat (none|list|track)|seek \d+(\.\d+)?)$/;
+ipcMain.handle('mb-spotify', async (e, line) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  if (typeof line !== 'string') return { ok: false, err: 'bad command' };
+  // open a playlist / album / track in the Spotify app (it starts it if nothing else is playing)
+  const m = line.match(/^open spotify:(playlist|album|track|artist|show|episode):([A-Za-z0-9]{10,40})$/);
+  if (m) { try { await shell.openExternal('spotify:' + m[1] + ':' + m[2]); return { ok: true }; } catch (er) { shell.openExternal('https://open.spotify.com/' + m[1] + '/' + m[2]).catch(() => {}); return { ok: false, err: 'no-app' }; } }
+  if (!SP_CMD.test(line)) return { ok: false, err: 'bad command' };
+  const r = await spCmd(line);
+  // a shuffle / repeat sent as keys to the Spotify window: bring the game back to the front
+  if (r && r.via === 'keys' && win && !win.isDestroyed()) setTimeout(() => { if (!win.isDestroyed()) { win.focus(); if (!win.isFullScreen()) win.show(); } }, 250);
+  return r;
+});
+app.on('before-quit', () => { if (sp) try { sp.kill(); } catch (e) {} });
 
 // use the fast graphics card and keep WebGL on even on older drivers
 app.commandLine.appendSwitch('force_high_performance_gpu');
@@ -12,7 +52,7 @@ function createWindow() {
     width: 1600, height: 900, minWidth: 1024, minHeight: 640,
     backgroundColor: '#0f2a30', title: 'Metro Builder', show: false, autoHideMenuBar: true,
     fullscreen: true,
-    webPreferences: { backgroundThrottling: false, spellcheck: false, contextIsolation: true, v8CacheOptions: 'bypassHeatCheck' }
+    webPreferences: { backgroundThrottling: false, spellcheck: false, contextIsolation: true, v8CacheOptions: 'bypassHeatCheck', preload: path.join(__dirname, 'preload.js') }
   });
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
