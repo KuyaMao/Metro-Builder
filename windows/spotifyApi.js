@@ -5,9 +5,10 @@ const http = require('http');
 const crypto = require('crypto');
 
 const b64url = b => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
-// only the player and the signed-in user's name are ever asked for
-const PATH_OK = /^\/me(\/player(\/(play|pause|next|previous|shuffle|repeat|seek|devices|currently-playing|volume))?)?(\?[A-Za-z0-9_=&%.,:-]*)?$/;
+const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-recently-played';
+// only what the in-game Spotify panel shows: the player, your playlists, liked songs, saved albums, recently played and search
+const Q = '(\\?[A-Za-z0-9_=&%.,:+*-]*)?$';
+const PATH_OK = new RegExp('^(\\/me(\\/player(\\/(play|pause|next|previous|shuffle|repeat|seek|devices|currently-playing|volume|queue|recently-played))?|\\/playlists|\\/tracks|\\/albums)?|\\/search|\\/playlists\\/[A-Za-z0-9]{10,40}(\\/items)?|\\/albums\\/[A-Za-z0-9]{10,40}(\\/tracks)?)' + Q);
 
 function page(ok, msg) {
   return `<!doctype html><meta charset="utf-8"><title>Metro Builder · Spotify</title><body style="font:16px system-ui,sans-serif;background:#0f2a30;color:#fff;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center;max-width:420px"><h2 style="color:${ok ? '#1ed760' : '#ff8a80'}">${ok ? 'Spotify is connected' : 'Spotify was not connected'}</h2><p>${msg}</p></div></body>`;
@@ -29,7 +30,7 @@ module.exports = function createSpotifyApi({ store, openUrl, fetchImpl = globalT
     refreshing = (async () => {
       try {
         const j = await token({ grant_type: 'refresh_token', refresh_token: tok.refresh, client_id: tok.cid });
-        tok = Object.assign({}, tok, { access: j.access_token, refresh: j.refresh_token || tok.refresh, exp: Date.now() + Math.max(60, (j.expires_in || 3600) - 60) * 1000 });
+        tok = Object.assign({}, tok, { access: j.access_token, refresh: j.refresh_token || tok.refresh, scope: j.scope || tok.scope, exp: Date.now() + Math.max(60, (j.expires_in || 3600) - 60) * 1000 });
         save();
       } catch (e) { tok = null; save(); throw new Error('signed-out'); }
       finally { refreshing = null; }
@@ -71,8 +72,8 @@ module.exports = function createSpotifyApi({ store, openUrl, fetchImpl = globalT
         }
         try {
           const j = await token({ grant_type: 'authorization_code', code, redirect_uri: redirect, client_id: cid, code_verifier: ver });
-          tok = { cid, access: j.access_token, refresh: j.refresh_token, exp: Date.now() + Math.max(60, (j.expires_in || 3600) - 60) * 1000, name: '' };
-          const me = await call('GET', '/me'); tok.name = (me.ok && me.body && (me.body.display_name || me.body.id)) || ''; save();
+          tok = { cid, access: j.access_token, refresh: j.refresh_token, exp: Date.now() + Math.max(60, (j.expires_in || 3600) - 60) * 1000, name: '', id: '', scope: j.scope || SCOPES };
+          const me = await call('GET', '/me'); tok.name = (me.ok && me.body && (me.body.display_name || me.body.id)) || ''; tok.id = (me.ok && me.body && me.body.id) || ''; save();
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page(true, 'Go back to Metro Builder: the radio now controls your Spotify. You can close this tab.'));
           fin({ ok: true, name: tok.name });
         } catch (e) {
@@ -88,7 +89,7 @@ module.exports = function createSpotifyApi({ store, openUrl, fetchImpl = globalT
   }
   return {
     login, call,
-    status: () => ({ ok: true, on: !!tok, name: (tok && tok.name) || '', cid: (tok && tok.cid) || '' }),
+    status: () => ({ ok: true, on: !!tok, name: (tok && tok.name) || '', id: (tok && tok.id) || '', cid: (tok && tok.cid) || '', scope: (tok && tok.scope) || '', need: tok ? SCOPES.split(' ').filter(x => !(tok.scope || '').split(' ').includes(x)) : [] }),
     logout: () => { tok = null; save(); return { ok: true }; }
   };
 };

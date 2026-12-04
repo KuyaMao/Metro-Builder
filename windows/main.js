@@ -33,7 +33,10 @@ ipcMain.handle('mb-spotify', async (e, line) => {
   if (typeof line !== 'string') return { ok: false, err: 'bad command' };
   // open a playlist / album / track in the Spotify app (it starts it if nothing else is playing)
   const m = line.match(/^open spotify:(playlist|album|track|artist|show|episode):([A-Za-z0-9]{10,40})$/);
-  if (m) { try { await shell.openExternal('spotify:' + m[1] + ':' + m[2]); return { ok: true }; } catch (er) { shell.openExternal('https://open.spotify.com/' + m[1] + '/' + m[2]).catch(() => {}); return { ok: false, err: 'no-app' }; } }
+  // start the Spotify app in the background (the game stays in front): it then shows up as a device the radio can play on
+  const back = () => { for (const t of [1200, 3000, 6000]) setTimeout(() => { if (win && !win.isDestroyed()) win.focus(); }, t); };
+  if (line === 'launch') { try { await shell.openExternal('spotify:'); back(); return { ok: true }; } catch (er) { return { ok: false, err: 'no-app' }; } }
+  if (m) { try { await shell.openExternal('spotify:' + m[1] + ':' + m[2]); back(); return { ok: true }; } catch (er) { shell.openExternal('https://open.spotify.com/' + m[1] + '/' + m[2]).catch(() => {}); return { ok: false, err: 'no-app' }; } }
   if (!SP_CMD.test(line)) return { ok: false, err: 'bad command' };
   const r = await spCmd(line);
   // a shuffle / repeat sent as keys to the Spotify window: bring the game back to the front

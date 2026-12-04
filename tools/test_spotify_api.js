@@ -21,7 +21,7 @@ srv.listen(43900,'127.0.0.1',async()=>{
   ok((await S.call('GET','/me/player')).status===204,'state');
   ok((await S.call('POST','/me/player/next')).ok,'refresh after 401');
   ok((await S.call('PUT','/me/player/play',{context_uri:'spotify:playlist:x'})).err==='NO_ACTIVE_DEVICE','no device reported');
-  ok((await S.call('GET','/me/playlists')).err==='bad request'&&(await S.call('DELETE','/me/player')).err==='bad request','paths limited to the player');
+  ok((await S.call('GET','/me/following')).err==='bad request'&&(await S.call('DELETE','/me/player')).err==='bad request','paths limited to the panel');
   // state mismatch
   const S2=mk({store:{load:()=>null,save(){}},port:43902,accounts:'http://127.0.0.1:43900',api:'http://127.0.0.1:43900/v1',openUrl:async u=>{setTimeout(()=>http.get('http://127.0.0.1:43902/callback?code=CODE1&state=WRONG',res=>res.resume()),50);}});
   ok(!(await S2.login('0123456789abcdef0123456789abcdef')).ok,'state mismatch refused');
