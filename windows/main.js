@@ -42,6 +42,31 @@ ipcMain.handle('mb-spotify', async (e, line) => {
 });
 app.on('before-quit', () => { if (sp) try { sp.kill(); } catch (e) {} });
 
+// Spotify Premium (any device) through the Web API: the player's own Client ID, PKCE sign-in, refresh token kept encrypted on this PC
+let spApi = null;
+function spotifyApi() {
+  if (spApi) return spApi;
+  const { safeStorage } = require('electron');
+  const f = path.join(app.getPath('userData'), 'spotify-auth.bin');
+  const store = {
+    load: () => { if (!fs.existsSync(f)) return null; const b = fs.readFileSync(f); const t = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : b.toString('utf8'); return JSON.parse(t); },
+    save: t => { if (!t) { try { fs.unlinkSync(f); } catch (e) {} return; } const j = JSON.stringify(t); fs.writeFileSync(f, safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(j) : Buffer.from(j, 'utf8')); }
+  };
+  spApi = require('./spotifyApi.js')({ store, openUrl: u => shell.openExternal(u) });
+  return spApi;
+}
+ipcMain.handle('mb-spapi', async (e, o) => {
+  o = o || {};
+  try {
+    const S = spotifyApi();
+    if (o.op === 'status') return S.status();
+    if (o.op === 'login') return await S.login(o.cid);
+    if (o.op === 'logout') return S.logout();
+    if (o.op === 'call') return await S.call(String(o.method || 'GET'), String(o.path || ''), o.body);
+    return { ok: false, err: 'bad request' };
+  } catch (er) { return { ok: false, err: String(er && er.message || er) }; }
+});
+
 // use the fast graphics card and keep WebGL on even on older drivers
 app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');

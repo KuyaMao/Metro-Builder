@@ -25,6 +25,8 @@ jobs:
           Write-Output "loop: $l"
           if (@($l).Count -ne 4) { throw 'helper loop did not answer every command' }
           foreach ($x in @($l)) { [void]($x | ConvertFrom-Json) }
+      - name: Test the Spotify Premium sign-in and player calls (against a local mock of Spotify)
+        run: node tools/test_spotify_api.js
       - name: Install Electron
         working-directory: windows
         run: npm install --no-audit --no-fund

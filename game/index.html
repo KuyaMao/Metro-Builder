@@ -7171,8 +7171,30 @@ function spOpenApp(sp){const u='spotify:'+sp.type+':'+sp.id;try{window.open(u,'_
 // in the Windows app: the radio drives the Spotify desktop app itself (full songs, Spotify's own shuffle and repeat), through the
 // app's media-session helper; this is its mini player
 const SP_APP=IS_APP&&!!(window.mbSpotify&&window.mbSpotify.cmd);
-const SpCtl=(()=>{let el=null,S=null,tm=0,shG=false,rpG='None',shown=false,lastArt='',pend=0;
-  const cmd=l=>window.mbSpotify.cmd(l).then(r=>r||{ok:false}).catch(()=>({ok:false})),
+const SpCtl=(()=>{let el=null,S=null,tm=0,shG=false,rpG='None',shown=false,lastArt='',pend=0,apiOn=false,apiName='',dev=null,backoff=0;
+  try{dev=localStorage.getItem('metrob_spdev')||null;}catch(e){}
+  // two ways to drive Spotify: the Spotify app on this PC (Windows media session), or – once signed in with Spotify Premium –
+  // Spotify on any device through the Web API (Spotify Connect: phone, PC, web player, speakers)
+  const smtc=l=>window.mbSpotify.cmd(l).then(r=>r||{ok:false}).catch(()=>({ok:false})),
+    api=o=>window.mbSpotify.api?window.mbSpotify.api(o).then(r=>r||{ok:false}).catch(()=>({ok:false})):Promise.resolve({ok:false,err:'unavailable'}),
+    call=(m,p,b)=>api({op:'call',method:m,path:p,body:b}),REP={off:'None',context:'List',track:'Track'},REPI={none:'off',list:'context',track:'track'};
+  async function apiState(){const r=await call('GET','/me/player?additional_types=episode');
+    if(!r.ok){if(r.err==='signed-out'){apiOn=false;return{ok:false,err:'signed-out'};}if(r.retry)backoff=r.retry*1000;return{ok:false,err:r.err||'network',api:true};}
+    const b=r.body;if(!b)return{ok:true,app:true,api:true,session:false};const it=b.item||{},im=(it.album&&it.album.images)||it.images||[];
+    return{ok:true,app:true,api:true,session:!!it.name,title:it.name||'',artist:(it.artists||[]).map(a=>a.name).join(', ')||(it.show&&it.show.name)||'',album:(it.album&&it.album.name)||'',
+      art:(im[1]||im[0]||{}).url||null,playing:!!b.is_playing,pos:(b.progress_ms||0)/1000,dur:(it.duration_ms||0)/1000,shuffle:!!b.shuffle_state,repeat:REP[b.repeat_state]||'None',device:(b.device&&b.device.name)||''};}
+  function apiDo(l){const w=l.split(' '),op=w[0],arg=w[1];
+    if(op==='toggle')return call('PUT',S&&S.playing?'/me/player/pause':'/me/player/play');if(op==='pause')return call('PUT','/me/player/pause');if(op==='play')return call('PUT','/me/player/play');
+    if(op==='next')return call('POST','/me/player/next');if(op==='prev')return call('POST','/me/player/previous');
+    if(op==='shuffle')return call('PUT','/me/player/shuffle?state='+(arg==='on'));if(op==='repeat')return call('PUT','/me/player/repeat?state='+(REPI[arg]||'off'));
+    if(op==='seek')return call('PUT','/me/player/seek?position_ms='+Math.round(+arg*1000));return Promise.resolve({ok:false});}
+  async function apiOpen(sp){const body=sp.type==='track'||sp.type==='episode'?{uris:['spotify:'+sp.type+':'+sp.id]}:{context_uri:'spotify:'+sp.type+':'+sp.id};
+    let r=await call('PUT','/me/player/play'+(dev?'?device_id='+encodeURIComponent(dev):''),body);
+    if(!r.ok&&(r.status===404||r.err==='NO_ACTIVE_DEVICE')){const d=await call('GET','/me/player/devices'),L=(d.ok&&d.body&&d.body.devices)||[],pk=L.find(x=>x.id===dev)||L.find(x=>x.type==='Computer')||L[0];
+      if(pk)r=await call('PUT','/me/player/play?device_id='+encodeURIComponent(pk.id),body);
+      else{const s2=await smtc('open spotify:'+sp.type+':'+sp.id);return{ok:false,err:'no-device',launched:!!(s2&&s2.ok)};}}
+    return r;}
+  const cmd=l=>apiOn?(l==='state'?apiState():apiDo(l)):smtc(l),
     I={pl:'<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',pa:'<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>',
       nx:'<svg viewBox="0 0 24 24"><path d="M6 6l8.5 6L6 18zM16 6h2v12h-2z"/></svg>',pv:'<svg viewBox="0 0 24 24"><path d="M18 6l-8.5 6 8.5 6zM6 6h2v12H6z"/></svg>',
       sh:'<svg viewBox="0 0 24 24"><path d="M17 4l4 3.5-4 3.5V9h-2.2l-6 7H5v-2h2.8l6-7H17zM5 7h3.8l2 2.3-1.3 1.6L7.8 9H5zm9.8 6.5l1.4 1.5H17v-2l4 3.5-4 3.5v-2h-2.2l-2.3-2.7z"/></svg>',
@@ -7191,19 +7213,26 @@ const SpCtl=(()=>{let el=null,S=null,tm=0,shG=false,rpG='None',shown=false,lastA
     $('scMin').onclick=()=>{el.classList.toggle('min');$('scMin').textContent=el.classList.contains('min')?'+':'–';};
     $('scX').onclick=()=>hide();}
   function paint(){if(!el)return;const r=S||{};
-    $('scSt').textContent=!r.ok&&r.err?'Spotify control isn’t available':!r.session?(r.app?'Spotify is open · start a song':'Spotify app isn’t running'):r.playing?'Playing':'Paused';
-    $('scT').textContent=r.session?(r.title||'Unknown song'):'Nothing playing';$('scA').textContent=r.session?[r.artist,r.album].filter(Boolean).join(' · '):(r.app?'Start a playlist from the radio, or in Spotify':'Open the Spotify app, or tap “Play in Spotify” in the radio');
+    $('scSt').textContent=apiOn?(!r.ok&&r.err?(r.err==='PREMIUM_REQUIRED'?'Needs Spotify Premium':'Can’t reach Spotify'):!r.session?'Nothing playing':(r.playing?'Playing':'Paused')+(r.device?' · '+r.device:'')):
+      !r.ok&&r.err?'Spotify control isn’t available':!r.session?(r.app?'Spotify is open · start a song':'Spotify app isn’t running'):r.playing?'Playing':'Paused';
+    $('scT').textContent=r.session?(r.title||'Unknown song'):'Nothing playing';$('scA').textContent=r.session?[r.artist,r.album].filter(Boolean).join(' · '):apiOn?'Play a playlist from the radio, or start Spotify on your phone, PC or the web player':(r.app?'Start a playlist from the radio, or in Spotify':'Open the Spotify app, or tap “Play in Spotify” in the radio');
     if((r.art||'')!==lastArt){lastArt=r.art||'';if(lastArt)$('scArt').src=lastArt;else $('scArt').removeAttribute('src');}
     $('scPl').innerHTML=r.playing?I.pa:I.pl;$('scPos').textContent=fmtT(r.pos);$('scDur').textContent=fmtT(r.dur);$('scP').style.width=(r.dur?clamp(r.pos/r.dur,0,1)*100:0)+'%';
     const sh=r.shuffle!=null?r.shuffle:shG,rp=r.repeat||rpG;$('scSh').classList.toggle('act',!!sh);$('scRp').classList.toggle('act',rp&&rp!=='None');$('scRp').innerHTML=I.rp+(rp==='Track'?'<span class="one">1</span>':'');
     for(const b of['scSh','scPv','scPl','scNx','scRp'])$(b).disabled=!r.session;}
   async function refresh(){if(!shown||pend)return;const r=await cmd('state');if(!shown)return;S=r;if(r.session&&r.playing&&typeof Radio!=='undefined'&&Radio.on)Radio.setOn(false);paint();}
-  function loop(){clearTimeout(tm);if(!shown)return;if(!document.hidden)refresh();tm=setTimeout(loop,el&&el.classList.contains('min')?3000:1000);}
+  function loop(){clearTimeout(tm);if(!shown)return;if(!document.hidden)refresh();const b=backoff;backoff=0;tm=setTimeout(loop,Math.max(b,el&&el.classList.contains('min')?(apiOn?6000:3000):(apiOn?1500:1000)));}
   function show(){if(!SP_APP)return;ensure();shown=true;el.style.display='';paint();loop();}
   function hide(){shown=false;clearTimeout(tm);if(el)el.style.display='none';}
-  function open(sp){if(!SP_APP)return Promise.resolve({ok:false});show();return cmd('open spotify:'+sp.type+':'+sp.id).then(r=>{setTimeout(refresh,2500);return r;});}
+  function open(sp){if(!SP_APP)return Promise.resolve({ok:false});show();return(apiOn?apiOpen(sp):smtc('open spotify:'+sp.type+':'+sp.id)).then(r=>{setTimeout(refresh,apiOn?900:2500);return r;});}
   function pauseIfPlaying(){if(SP_APP&&S&&S.session&&S.playing)cmd('pause').then(()=>setTimeout(refresh,250));}
-  return{show,hide,open,pauseIfPlaying,get shown(){return shown;}};})();
+  async function connect(cid){const r=await api({op:'login',cid});if(r&&r.ok){apiOn=true;apiName=r.name||'';S=null;show();}return r||{ok:false};}
+  async function disconnect(){await api({op:'logout'});apiOn=false;apiName='';S=null;if(shown)refresh();}
+  async function devices(){if(!apiOn)return[];const d=await call('GET','/me/player/devices');return(d.ok&&d.body&&d.body.devices)||[];}
+  async function setDevice(id){dev=id||null;try{if(dev)localStorage.setItem('metrob_spdev',dev);else localStorage.removeItem('metrob_spdev');}catch(e){}
+    if(dev&&apiOn){const r=await call('PUT','/me/player',{device_ids:[dev],play:!!(S&&S.playing)});setTimeout(refresh,700);return r;}return{ok:true};}
+  const ready=SP_APP&&window.mbSpotify.api?api({op:'status'}).then(r=>{apiOn=!!(r&&r.on);apiName=(r&&r.name)||'';}):Promise.resolve();
+  return{show,hide,open,pauseIfPlaying,connect,disconnect,devices,setDevice,ready,get shown(){return shown;},get api(){return apiOn;},get name(){return apiName;},get dev(){return dev;},get canApi(){return SP_APP&&!!window.mbSpotify.api;}};})();
 const Radio=(()=>{
   const st={vol:.7,dj:true,ads:true,wx:true,news:true,voice:'',sp:''};try{Object.assign(st,JSON.parse(localStorage.getItem('metrob_radio'))||{});}catch(e){}
   const saveSt=()=>{try{localStorage.setItem('metrob_radio',JSON.stringify(st));}catch(e){}};
@@ -7283,9 +7312,11 @@ const Radio=(()=>{
     <label>On air</label><div class="chips">${[['dj','DJ talk'],['ads','Commercials'],['wx','Weather reports'],['news','City news']].map(([k,n])=>`<button data-rk="${k}" class="${st[k]?'on':''}">${n}</button>`).join('')}</div>
     ${vs.length?`<label for="rVoice">DJ voice</label><select id="rVoice" style="width:100%;padding:8px;border-radius:8px;background:#163a42;color:#fff;border:1px solid rgba(255,255,255,.15)">${vs.map(v=>`<option ${v.name===st.voice?'selected':''}>${v.name.replace(/</g,'&lt;')}</option>`).join('')}</select>`:'<small style="color:var(--mute)">No speech voices found on this computer, so the DJ talks in captions only.</small>'}
     <label>Weather report</label><div class="rwx">${[0,20,40].map((k,i)=>{const ww=i?weatherAt(d+k):w;return`<div>${i?['','Next days','Later'][i]:'Now'}<b>${ic[ww]}</b>${{clear:'Clear',cloudy:'Cloudy',rain:'Rain'}[ww]}<br>${tempNow(d+k,ww)}°C</div>`;}).join('')}</div>
-    <label>Spotify</label><small style="color:var(--mute);display:block">${SP_APP?'Paste a Spotify link to a playlist, album or song (Share › Copy link). It plays in the Spotify app on this PC – whole songs, with Spotify’s own shuffle and repeat – and you control it from the player in the corner: play / pause, previous, next, shuffle, repeat and seek. Metro FM goes quiet while Spotify plays. Needs the Spotify app installed and signed in (free or Premium).':`Paste a Spotify link to a playlist, album or song (Share › Copy link). ${IN_FRAME?'Here it opens in Spotify, outside the game. ':'It plays in a small player in the corner while you build, and Metro FM goes quiet. '}Whole songs play when you are signed in to Spotify in this browser; otherwise Spotify only gives 30-second previews. Spotify’s web player has no shuffle or repeat buttons – for those, use the Windows version of the game, which drives the Spotify app.`}</small>
+    <label>Spotify</label><small style="color:var(--mute);display:block">${SP_APP&&SpCtl.api?'Paste a Spotify link to a playlist, album or song (Share › Copy link). It plays on your Spotify (Premium) – on the device chosen below, or whichever is active – and you control it from the player in the corner: play / pause, previous, next, shuffle, repeat and seek. Metro FM goes quiet while Spotify plays.':SP_APP?'Paste a Spotify link to a playlist, album or song (Share › Copy link). It plays in the Spotify app on this PC – whole songs, with Spotify’s own shuffle and repeat – and you control it from the player in the corner: play / pause, previous, next, shuffle, repeat and seek. Metro FM goes quiet while Spotify plays. Needs the Spotify app installed and signed in (free or Premium).':`Paste a Spotify link to a playlist, album or song (Share › Copy link). ${IN_FRAME?'Here it opens in Spotify, outside the game. ':'It plays in a small player in the corner while you build, and Metro FM goes quiet. '}Whole songs play when you are signed in to Spotify in this browser; otherwise Spotify only gives 30-second previews. Spotify’s web player has no shuffle or repeat buttons – for those, use the Windows version of the game, which drives the Spotify app.`}</small>
     <div class="chips" style="align-items:center"><input id="spIn" value="${(st.sp||'').replace(/"/g,'&quot;')}" placeholder="https://open.spotify.com/playlist/…" aria-label="Spotify link" style="flex:1;min-width:160px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:inherit;font:inherit">
       ${SP_APP?`<button id="spPlay" class="on">Play in Spotify</button><button id="spShow">${SpCtl.shown?'Player is open':'Show player'}</button>`:IN_FRAME?'':'<button id="spPlay" class="on">Play</button>'}${SP_APP?'':IS_APP?'<button id="spApp">Open in Spotify app</button>':`<a id="spLink" class="btnlink${IN_FRAME?' on':''}" target="_blank" rel="noopener" href="${(()=>{const q=spParse(st.sp);return q?'https://open.spotify.com/'+q.type+'/'+q.id:'https://open.spotify.com/';})()}">Open in Spotify</a>`}${SpDock.on?'<button id="spStop">Stop Spotify</button>':''}</div>
+    ${SpCtl.canApi?(SpCtl.api?`<small style="color:var(--mute);display:block;margin-top:6px">Spotify Premium connected${SpCtl.name?' as <b style="color:#1ed760">'+SpCtl.name.replace(/</g,'&lt;')+'</b>':''}. Play on:</small><div class="chips" style="align-items:center"><select id="spDev" aria-label="Spotify device" style="flex:1;min-width:160px;padding:8px;border-radius:10px;background:#163a42;color:#fff;border:1px solid rgba(255,255,255,.15)"><option value="">Looking for your devices…</option></select><button id="spDevR" aria-label="Refresh devices" title="Refresh devices">↻</button><button id="spDis">Disconnect</button></div>`
+      :`<small style="color:var(--mute);display:block;margin-top:6px"><b style="color:#1ed760">Spotify Premium?</b> Connect it to play and control Spotify on any of your devices (phone, PC, web player, speakers). Once: make a free app at developer.spotify.com (Redirect URI <code>http://127.0.0.1:43821/callback</code>, Web API ticked), copy its Client ID here and press Connect.</small><div class="chips" style="align-items:center"><input id="spCid" placeholder="Client ID (32 letters and numbers)" aria-label="Spotify Client ID" autocomplete="off" spellcheck="false" style="flex:1;min-width:160px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:inherit;font:inherit"><button id="spCon" class="on">Connect</button></div>`):''}
     <label>Your music (${songs.length})</label><small style="color:var(--mute);display:block">Add songs saved on this computer (MP3, M4A, WAV, OGG). They stay in the game on this PC. Without songs the station plays its own tunes.</small>
     <div class="chips"><button id="rAdd" class="on">Add songs…</button></div><input type="file" id="rFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac" multiple style="display:none">
     <div class="rlist">${songs.map((s2,i)=>`<div class="${i===cur&&seg==='song'?'cur':''}"><span>${s2.name.replace(/</g,'&lt;')}</span><button data-rdel="${s2.id}" aria-label="Remove ${s2.name.replace(/"/g,'')}">✕</button></div>`).join('')}</div>`;
@@ -7296,9 +7327,17 @@ const Radio=(()=>{
     sheet.querySelectorAll('[data-rk]').forEach(b=>b.onclick=()=>{st[b.dataset.rk]=!st[b.dataset.rk];saveSt();open();});
     if($('rVoice'))$('rVoice').onchange=e=>{st.voice=e.target.value;saveSt();if(synth){synth.cancel();const u=new SpeechSynthesisUtterance('This is your Metro FM DJ.');const v=pickVoice();if(v)u.voice=v;synth.speak(u);}};
     {const go=app=>{const sp=spParse($('spIn').value);if(!sp){toast('That is not a Spotify link · in Spotify use Share › Copy link');return;}st.sp=$('spIn').value.trim();saveSt();if(on)setOn(false);
-        if(SP_APP){SpCtl.open(sp).then(r=>toast(r&&r.ok?'Opening it in the Spotify app · if it doesn’t start by itself, press play in the corner player':'Couldn’t reach the Spotify app · is it installed? Opening it on the web instead'));}
+        if(SP_APP){SpCtl.open(sp).then(r=>toast(SpCtl.api?(r&&r.ok?'Playing it on your Spotify'+(SpCtl.dev?'':' (the active device)'):r&&r.err==='no-device'?(r.launched?'No Spotify device was open, so the Spotify app is starting with it · press play there if it waits':'Open Spotify on your phone, PC or the web player first, then press Play again'):r&&r.err==='PREMIUM_REQUIRED'?'Spotify says this needs Premium':'Spotify didn’t start it ('+((r&&r.err)||'no answer')+')'):
+          r&&r.ok?'Opening it in the Spotify app · if it doesn’t start by itself, press play in the corner player':'Couldn’t reach the Spotify app · is it installed? Opening it on the web instead'));}
         else if(app){spOpenApp(sp);toast('Opening it in the Spotify app');}else{SpDock.show(sp);toast('Spotify is playing in the corner · press play there if it waits');}open();};
       if($('spShow'))$('spShow').onclick=()=>{SpCtl.show();open();};
+      if($('spCid')){$('spCid').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')$('spCon').click();};
+        $('spCon').onclick=()=>{const v=$('spCid').value.trim();$('spCon').disabled=true;$('spCon').textContent='Waiting for Spotify…';toast('A browser tab opens: log in to Spotify and press Agree, then come back here');
+          SpCtl.connect(v).then(r=>{toast(r.ok?'Spotify Premium connected'+(r.name?' · '+r.name:''):(r.err||'Spotify was not connected'));open();});};}
+      if($('spDis'))$('spDis').onclick=()=>{SpCtl.disconnect().then(()=>{toast('Spotify Premium disconnected');open();});};
+      if($('spDev')){const fill=()=>SpCtl.devices().then(L=>{const sel=$('spDev');if(!sel)return;const cur=SpCtl.dev,act=L.find(d=>d.is_active);
+          sel.innerHTML=L.length?`<option value="">Whichever is active${act?' (now: '+act.name.replace(/</g,'&lt;')+')':''}</option>`+L.map(d=>`<option value="${d.id}" ${d.id===cur?'selected':''}>${d.name.replace(/</g,'&lt;')} · ${d.type}${d.is_active?' · playing':''}</option>`).join(''):'<option value="">No device found · open Spotify on your phone, PC or the web player</option>';});
+        fill();$('spDevR').onclick=fill;$('spDev').onchange=e=>{SpCtl.setDevice(e.target.value).then(r=>{if(r&&r.ok===false)toast('That device didn’t answer · open Spotify on it first');});};}
       if($('spPlay'))$('spPlay').onclick=()=>go(false);$('spIn').oninput=()=>{const q=spParse($('spIn').value);if($('spLink'))$('spLink').href=q?'https://open.spotify.com/'+q.type+'/'+q.id:'https://open.spotify.com/';if(q){st.sp=$('spIn').value.trim();saveSt();}};
       if($('spLink'))$('spLink').onclick=()=>{if(on)setOn(false);};if($('spApp'))$('spApp').onclick=()=>go(true);if($('spStop'))$('spStop').onclick=()=>{SpDock.hide();open();};$('spIn').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&!IN_FRAME)go(false);};}
     $('rAdd').onclick=()=>$('rFile').click();$('rFile').onchange=e=>{addFiles([...e.target.files]).then(open);};
