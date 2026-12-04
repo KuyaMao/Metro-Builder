@@ -232,6 +232,13 @@ button:disabled{opacity:.5;filter:saturate(.6)}
 button small{font-weight:600;opacity:.85}
 #toast{font-weight:700;letter-spacing:.005em;box-shadow:0 8px 24px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08)}
 .stat small{letter-spacing:.02em}
+
+#spDock{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:74px;width:min(340px,calc(100vw - 20px));z-index:7;background:rgba(10,32,38,.94);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:6px;box-shadow:0 10px 28px rgba(0,0,0,.4)}
+#spDock .sph{display:flex;align-items:center;gap:8px;padding:0 2px 6px;font-size:12.5px}#spDock .sph span{color:var(--mute);text-transform:capitalize;flex:1}
+#spDock .sph button{min-height:28px;height:28px;width:30px;padding:0;border-radius:8px}#spDock iframe{display:block;border-radius:10px;background:#121212}
+#spDock.min iframe{display:none}#spDock.min{width:auto}
+
+a.btnlink{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:inherit;text-decoration:none;font-weight:600}a.btnlink.on{background:#1db954;border-color:#1db954;color:#0b1f12}
 </style>
 </head>
 <body>
@@ -2209,7 +2216,7 @@ function diaPath(J,X,Y,o){const I=ichgInfo(J);if(!I)return null;const xg=roadGeo
 /* cloverleaf (ixv 'k') and parclo ('p'): big, free-flowing layouts on 5x5 tiles. Paths run over five tiles (the tile before the
    entry tile to the tile after the exit tile). Outer ramps leave the highway a tile early and swing round the loops to a terminal
    on the crossing road's second tile (TK); loops (radius KL_R) sit in the corners. Frame: d along the highway direction, r to its right. */
-const TK=1.86,KL_R=.45,KL_C=[1.0,1.12],_klC={};
+const TK=1.86,KL_R=.41,KL_C=[1.0,1.09],_klC={};// loop radius and centre keep a clear gap to the two-lane outer ramp beside it
 const diaOffK=(oh,e,hT)=>diaOff(oh,e,hT);
 const smo=f=>f*f*(3-2*f);
 // heights along a centre line: 0 while beside the highway (r<r0), rising (by arc length) to h1 at index iB
@@ -2295,16 +2302,29 @@ function stkRamps(J,I,out){const D=(g,c)=>out.bdet.push([g,c]),P=(g,c)=>out.road
       // so the ramp never spreads over the highway's other lane
       const ax=Math.abs(ux),az=Math.abs(uz),lat=ax>.45?az:az>.45?ax:9,hw=RW0+(RW-RW0)*smo(clamp((lat-.345)/(.45+RW-.345),0,1));
       Ed.push([Q.W[i][0]+nx*hw,Q.W[i][1]+nz*hw]);Eo.push([Q.W[i][0]-nx*hw,Q.W[i][1]-nz*hw]);}
+    // beside a highway the ramp is only drawn outside the carriageway's edge: where it is still splitting off (or merging in)
+    // it is a taper from the edge outwards with a dashed lane-drop line, so no ramp edge line ever runs across the highway lanes
+    const hwE=.45,clA=new Array(n).fill(false),clB=new Array(n).fill(false);
+    for(let i=0;i<n;i++){const[ux,uz]=loc[i],ax=Math.abs(ux),az=Math.abs(uz),ar=ax>.45&&az<1.3?1:az>.45&&ax<1.3?2:0;if(!ar||Q.H[i]>.03)continue;
+      const k=ar===1?1:0,c=ar===1?cz:cx,sg=Math.sign(ar===1?uz:ux)||1;
+      for(const[E,F]of[[Ed,clA],[Eo,clB]]){const q=E[i];if(sg*(q[k]-c)<hwE+.06){q[k]=c+sg*(hwE-.026);F[i]=true;}}}
     // inside a carriageway (the ramp's start on the lane and its end after the merge): drawn by the highway itself
     const inside=i=>{const[ux,uz]=loc[i],ax=Math.abs(ux),az=Math.abs(uz);return (az<.45-RW0+.01&&ax>.45)||(ax<.45-RW0+.01&&az>.45);};
     let i0=0;while(i0<n-1&&inside(i0))i0++;let i1=n-1;while(i1>0&&inside(i1))i1--;i0=Math.max(0,i0-1);i1=Math.min(n-1,i1+1);
     const top=[],lnA=[],lnB=[],par=[],walls=[],skirt=[],lnC=[];let accC=0;
-    for(let i=i0;i<i1;i++){const ya=Y0+Q.H[i],yb=Y0+Q.H[i+1],A0=Ed[i],A1=Ed[i+1],B0=Eo[i],B1=Eo[i+1];
+    const dyC=i=>clA[i]||clB[i]?.0016:0;// the taper lies a hair above the highway's own edge line and verge, hiding them
+    for(let i=i0;i<i1;i++){const ya=Y0+Q.H[i]+dyC(i),yb=Y0+Q.H[i+1]+dyC(i+1),A0=Ed[i],A1=Ed[i+1],B0=Eo[i],B1=Eo[i+1];
       // two lanes: a dashed centre line where the ramp is at its full width
       {const sl=Math.hypot(Q.W[i+1][0]-Q.W[i][0],Q.W[i+1][1]-Q.W[i][1]),wd=Math.hypot(A0[0]-B0[0],A0[1]-B0[1]);if(accC%.15<.075&&wd>RW*1.8){const n0=NN[i],n1=NN[i+1],c0=Q.W[i],c1=Q.W[i+1],w=.006;
         lnC.push(c0[0]+n0[0]*w,ya+.0007,c0[1]+n0[1]*w,c0[0]-n0[0]*w,ya+.0007,c0[1]-n0[1]*w,c1[0]-n1[0]*w,yb+.0007,c1[1]-n1[1]*w,c0[0]+n0[0]*w,ya+.0007,c0[1]+n0[1]*w,c1[0]-n1[0]*w,yb+.0007,c1[1]-n1[1]*w,c1[0]+n1[0]*w,yb+.0007,c1[1]+n1[1]*w);}accC+=sl;}
       top.push(A0[0],ya,A0[1],B0[0],ya,B0[1],B1[0],yb,B1[1],A0[0],ya,A0[1],B1[0],yb,B1[1],A1[0],yb,A1[1]);
-      for(const[E0,E1,o,L]of[[A0,A1,-1,lnA],[B0,B1,1,lnB]]){const n0=NN[i],n1=NN[i+1],w=.012*o;const p0=[E0[0]+n0[0]*w,E0[1]+n0[1]*w],p1=[E1[0]+n1[0]*w,E1[1]+n1[1]*w];L.push(E0[0],ya+.0006,E0[1],p0[0],ya+.0006,p0[1],p1[0],yb+.0006,p1[1],E0[0],ya+.0006,E0[1],p1[0],yb+.0006,p1[1],E1[0],yb+.0006,E1[1]);}
+      for(const[E0,E1,o,L,F]of[[A0,A1,-1,lnA,clA],[B0,B1,1,lnB,clB]]){const n0=NN[i],n1=NN[i+1],w=.012*o;
+        if(F[i]||F[i+1]){// the highway's edge, dashed where traffic moves across it onto the ramp (or off it)
+          {const k=Math.abs(E0[0]-E1[0])>Math.abs(E0[1]-E1[1])?1:0,a=1-k,c=k?cz:cx,sg=Math.sign(E0[k]-c)||1,u0=E0[a],u1=E1[a],dir=Math.sign(u1-u0)||1,lo=c+sg*(hwE-.002),hi=c+sg*(hwE+.008);
+            // dashes .045 long every .09, measured along the highway so they line up from segment to segment
+            for(let u=Math.ceil(Math.min(u0,u1)/.09)*.09;u<Math.max(u0,u1);u+=.09){const v0=Math.max(Math.min(u0,u1),u),v1=Math.min(Math.max(u0,u1),u+.045);if(v1<=v0)continue;
+              const P=(uu,ll)=>{const r=[0,0];r[a]=uu;r[k]=ll;return r;},q0=P(v0,lo),q1=P(v1,lo),r0=P(v0,hi),r1=P(v1,hi),y0=ya+.0009,y1=yb+.0009;
+              L.push(q0[0],y0,q0[1],r0[0],y0,r0[1],r1[0],y1,r1[1],q0[0],y0,q0[1],r1[0],y1,r1[1],q1[0],y1,q1[1]);}}continue;}const p0=[E0[0]+n0[0]*w,E0[1]+n0[1]*w],p1=[E1[0]+n1[0]*w,E1[1]+n1[1]*w];L.push(E0[0],ya+.0006,E0[1],p0[0],ya+.0006,p0[1],p1[0],yb+.0006,p1[1],E0[0],ya+.0006,E0[1],p1[0],yb+.0006,p1[1],E1[0],yb+.0006,E1[1]);}
       const hm=(Q.H[i]+Q.H[i+1])/2;
       if(hm>.012){// parapets on both edges
         for(const[E0,E1]of[[A0,A1],[B0,B1]])wall2(par,E0,E1,ya,ya+.024,yb,yb+.024);
@@ -2518,6 +2538,10 @@ function ichgParts(J,I,out){if(hhJ(J)){const az=I.X[0].x===J.x;out.bdet.push([ne
         // (median edge to the bridge's edge), so ramp and bridge are one width
         if(FLARE){const sgn=Math.sign(S[j1][0])||1,oA=Math.abs(A[j1][0])>Math.abs(B[j1][0]),Eo=oA?A:B,Ei=oA?B:A,mdE=((rtOf(Xr).med||0)/2)+.004,FL=.45;let acc=0;
           for(let i=j1;i>=j0&&acc<FL;i--){if(i<j1)acc+=Math.hypot(S[i+1][0]-S[i][0],S[i+1][1]-S[i][1]);const w=smo(clamp(1-acc/FL,0,1));Eo[i]=[Eo[i][0]+(sgn*(Cc-.004)-Eo[i][0])*w,Eo[i][1]];Ei[i]=[Ei[i][0]+(sgn*mdE-Ei[i][0])*w,Ei[i][1]];}}
+        // a loop merging onto (or leaving) the crossing road: like a real merge it is a taper outside the road's edge, never a second
+        // ribbon with its own edge lines drawn across the road's lanes; it lies a hair above the road's edge marking
+        if(!FLARE&&!mouth){const lim=Cc-.014;for(let i=j0;i<=j1;i++){const r=S[i][1];if(r<=.45||r>=XE)continue;const sg=Math.sign(S[i][0])||1;let c=false;
+          for(const E of[A,B])if(sg*E[i][0]<lim){E[i]=[sg*lim,E[i][1]];c=true;}if(c)HH[i]+=.0016;}}
         const W2=(E,i)=>pt(E[i][0],E[i][1]),band=(P1,P2,H1,H2,col,k0,k1,dy,to,keep)=>{const pos=[];for(let i=k0;i<k1;i++){if(keep&&!keep(i))continue;const a0=W2(P1,i),b0=W2(P2,i),a1=W2(P1,i+1),b1=W2(P2,i+1);pos.push(a0[0],H1[i]+dy,a0[1],b0[0],H2[i]+dy,b0[1],b1[0],H2[i+1]+dy,b1[1],a0[0],H1[i]+dy,a0[1],b1[0],H2[i+1]+dy,b1[1],a1[0],H1[i+1]+dy,a1[1]);}if(pos.length)(to||P)(to?slopeG(pos):upGeo(pos),col);};
         const mixE=(E1,E2,t)=>E1.map((q,i)=>[q[0]+(E2[i][0]-q[0])*t,q[1]+(E2[i][1]-q[1])*t]),at=(E,rr)=>E.map(q=>[q[0],rr]);
         // which edge is away from the highway, where the ramp starts to leave it (ja) and where it is wholly off it (jb)
@@ -2542,7 +2566,7 @@ function ichgParts(J,I,out){if(hhJ(J)){const az=I.X[0].x===J.x;out.bdet.push([ne
         const nearRd=(E,i)=>Math.abs(E[i][0])<Cc+.03&&E[i][1]>.45&&E[i][1]<XE,e1=mouth?j1:j1-1;
         let jl=jb;while(jl<j1&&ri(jl)<hwE+.012)jl++;
         // two lanes: a dashed line down the middle once the ramp is clear of the highway
-        {const SL=[0];for(let i=1;i<n;i++)SL.push(SL[i-1]+Math.hypot(S[i][0]-S[i-1][0],S[i][1]-S[i-1][1]));band(mixE(A,B,.488),mixE(A,B,.512),HH,HH,RCOL.wht,jl,Math.max(jl,e1-2),.0007,null,i=>SL[i]%.15<.075);}
+        {const SL=[0];for(let i=1;i<n;i++)SL.push(SL[i-1]+Math.hypot(S[i][0]-S[i-1][0],S[i][1]-S[i-1][1]));band(mixE(A,B,.488),mixE(A,B,.512),HH,HH,RCOL.wht,jl,Math.max(jl,e1-2),.0007,null,i=>SL[i]%.15<.075&&Math.hypot(A[i][0]-B[i][0],A[i][1]-B[i][1])>RW*1.8&&Math.hypot(A[i+1][0]-B[i+1][0],A[i+1][1]-B[i+1][1])>RW*1.8);}
         for(const[E,E2,s0]of[[Eo,mixE(Eo,Ei,.06),ja],[Ei,mixE(Ei,Eo,.06),jl]]){band(E,E2,HH,HH,RCOL.wht,s0,e1,.0005,null,i=>!nearRd(E,i));band(E,E2,HH,HH,RCOL.wht,s0,e1,.0005,null,i=>nearRd(E,i)&&(i>>1)%2===0);}
         if(!mouth){const Er=A.map((q,i)=>Math.abs(q[0])<Math.abs(B[i][0])?q:B[i]),sgn=Math.sign(S[j1][0])||1,dd=sgn*(Cc-.004);let f0=-1;for(let i=Math.floor((jb+j1)/2);i<=j1;i++)if(Er[i][1]>.45&&Er[i][1]<XE&&Math.abs(Er[i][0])-Cc<.3){f0=i;break;}
           if(f0>=0){const fN=Math.max(f0,Er.findIndex((q,i)=>i>=f0&&Math.abs(q[0])<=Cc+.002));if(fN>=f0){const R2=Er.map(q=>[dd,q[1]]),H2=Er.map(q=>Y0+diaH(q[1])-.0004);band(R2,Er,H2,HH,RCOL.asp,fN,j1,-.0002);}}
@@ -2564,7 +2588,8 @@ function ichgParts(J,I,out){if(hhJ(J)){const az=I.X[0].x===J.x;out.bdet.push([ne
             const pos=[],kp=[];for(let k=0;k<6;k++){const p0=pt(K[0],K[1]),p1=pt(ar[k][0],ar[k][1]),p2=pt(ar[k+1][0],ar[k+1][1]);pos.push(p0[0],Y0+diaH(K[1]),p0[1],p1[0],Y0+diaH(ar[k][1]),p1[1],p2[0],Y0+diaH(ar[k+1][1]),p2[1]);
               const t0=k/6*Math.PI/2,t1=(k+1)/6*Math.PI/2,o0=[ar[k][0]-m*.012*Math.sin(t0),ar[k][1]+sd*.012*Math.cos(t0)],o1=[ar[k+1][0]-m*.012*Math.sin(t1),ar[k+1][1]+sd*.012*Math.cos(t1)],q0=pt(ar[k][0],ar[k][1]),q1=pt(ar[k+1][0],ar[k+1][1]),w0=pt(o0[0],o0[1]),w1=pt(o1[0],o1[1]),y0=Y0+diaH(ar[k][1])+.006,y1=Y0+diaH(ar[k+1][1])+.006;
               kp.push(q0[0],y0,q0[1],q1[0],y1,q1[1],w1[0],y1,w1[1],q0[0],y0,q0[1],w1[0],y1,w1[1],w0[0],y0,w0[1]);}P(upGeo(pos),RCOL.asp);P(upGeo(kp),RCOL.curb);}}
-          if(stop){const a2=pt(d+sg*.002,r-RW+.012),b2=pt(d+sg*.018,r+RW-.012);P(HQ(Math.min(a2[0],b2[0]),Math.min(a2[1],b2[1]),Math.max(a2[0],b2[0]),Math.max(a2[1],b2[1]),Y0+diaH(r)+.0008),RCOL.wht);}}};
+          // the stop line stands back on the ramp (as on a real signalised terminal), so the mouth reads open into the crossing road
+          if(stop){const a2=pt(d+sg*.11,r-RW+.014),b2=pt(d+sg*.126,r+RW-.014);P(HQ(Math.min(a2[0],b2[0]),Math.min(a2[1],b2[1]),Math.max(a2[0],b2[0]),Math.max(a2[1],b2[1]),Y0+diaH(r)+.0012),RCOL.wht);}}};
       const j0o=Math.max(0,OUT.findIndex(p=>p[1]>.3)),TR=J.ixv==='t',xR=(Xr.x-J.x)*rx+(Xr.z-J.z)*rz>0;
       // trumpet: on the stem's side the two direct ramps; on the far side the loop and the semi-direct ramp round it
       if(!TR||xR){rib(OUT,j0o,OUT.length-1,true,J.ixv==='p',true);rib(OUT.map(([d,r,h])=>[-d,r,h]),j0o,OUT.length-1,true,false,true);}
@@ -2599,7 +2624,7 @@ function ichgParts(J,I,out){if(hhJ(J)){const az=I.X[0].x===J.x;out.bdet.push([ne
           for(let k=0;k<6;k++){const p0=pt(K[0],K[1]),p1=pt(ar[k][0],ar[k][1]),p2=pt(ar[k+1][0],ar[k+1][1]);pos.push(p0[0],Y0+diaH(K[1]),p0[1],p1[0],Y0+diaH(ar[k][1]),p1[1],p2[0],Y0+diaH(ar[k+1][1]),p2[1]);}P(upGeo(pos),RCOL.asp);
           const kp=[];for(let k=0;k<6;k++){const a0=ar[k],a1=ar[k+1],o0=[a0[0]-m*.012*Math.sin(k/6*Math.PI/2),a0[1]+sd*.012*Math.cos(k/6*Math.PI/2)],o1=[a1[0]-m*.012*Math.sin((k+1)/6*Math.PI/2),a1[1]+sd*.012*Math.cos((k+1)/6*Math.PI/2)];
             const q0=pt(a0[0],a0[1]),q1=pt(a1[0],a1[1]),w0=pt(o0[0],o0[1]),w1=pt(o1[0],o1[1]),y0=Y0+diaH(a0[1])+.006,y1=Y0+diaH(a1[1])+.006;kp.push(q0[0],y0,q0[1],q1[0],y1,q1[1],w1[0],y1,w1[1],q0[0],y0,q0[1],w1[0],y1,w1[1],w0[0],y0,w0[1]);}P(upGeo(kp),RCOL.curb);}
-        if(m>0&&!DBL&&J.ixv!=='k'){const a2=pt(d-.016,r-RW+.012),b2=pt(d-.002,r+RW-.012);P(HQ(Math.min(a2[0],b2[0]),Math.min(a2[1],b2[1]),Math.max(a2[0],b2[0]),Math.max(a2[1],b2[1]),Y0+hT+.0008),RCOL.wht);}}
+        if(m>0&&!DBL&&J.ixv!=='k'){const a2=pt(d-.126,r-RW+.014),b2=pt(d-.11,r+RW-.014);P(HQ(Math.min(a2[0],b2[0]),Math.min(a2[1],b2[1]),Math.max(a2[0],b2[0]),Math.max(a2[1],b2[1]),Y0+hT+.0008),RCOL.wht);}}
       // grass embankments down to the ground, steel guardrails where the ramp is up
       for(const[E,N,H]of[[A,NA,HA],[B,NB,HB]]){const G=[],GH=[],Rl=[],Rh=[],Rl2=[];for(let i=0;i<n;i++){const[d,r]=E[i],hh=H[i]-Y0,near=clamp((Math.abs(d)-(e+.12))/.16,0,1),w=Math.min(.16,hh*1.5+.01)*near;let g=[d+N[i][0]*w,r+N[i][1]*w];if(g[1]<hwE+.02)g[1]=Math.max(g[1],Math.min(r,hwE+.02));G.push(g);GH.push(.004);Rl.push([d+N[i][0]*.006,r+N[i][1]*.006]);}
         band(E,G,H,GH,GRS,0,n-1,-.0004,D);
@@ -4780,7 +4805,11 @@ function nextHop(c){const r0=nextHop0(c);c._clA=null;if(c._cnE&&c.prev!==c._cnE.
         if(J.ix==='ichg'&&isStk(J.ixv)&&isClover(J)){const nb=roadNeighbors(J).filter(n=>n!==m);let x=null;if(c.route){const q=c.route[c.ri+k+2];if(q&&nb.includes(q))x=q;}else if(nb.length){const st=nb.find(n=>n.x-J.x===ux&&n.z-J.z===uz);x=st||nb[Math.floor(Math.random()*nb.length)];}
           if(pp0&&pp0.J===J&&nb.includes(pp0.x))x=pp0.x;else if(k+1<STK_A){const st=nb.find(n=>n.x-J.x===ux&&n.z-J.z===uz);if(st)x=st;}if(x)c.pre={J,x,ex:false};break;}}}}
   return r0;}
-function nextHop0(c){if(c.x2J&&c.x2J===c.a&&c.x2&&(!c.route||isBigIx(c.a))&&roadNeighbors(c.a).includes(c.x2)){c.b=c.x2;return true;}
+function nextHop0(c){if(c.x2J&&c.x2J===c.a&&c.x2&&(!c.route||isBigIx(c.a))&&roadNeighbors(c.a).includes(c.x2)){c.b=c.x2;
+    // keep the route index in step with the forced interchange movement, so the next hop doesn't reroute from the junction (that sent cars round the loop a second time)
+    if(c.route){const rt=c.route;let k=-1;for(let i=Math.max(0,c.ri);i<rt.length;i++)if(rt[i]===c.x2){k=i;break;}
+      if(k>0)c.ri=k-1;else{const r2=(c.v.id==='truck'||c.v.id==='semi'?routeTruck:route)(c.x2,rt[rt.length-1],6000);if(r2&&r2.length>1){c.route=[c.a].concat(r2);c.ri=0;}}}
+    return true;}
   if(c.route){c.ri++;const rt=c.route;
     if(c.ri>=rt.length-1){if(c.line)return lineNext(c);c.route=null;c.done=true;if(isExit(c.a))return false;}
     else{const nx=rt[c.ri+1];if(nx.road&&roadNeighbors(c.a).includes(nx)){c.b=nx;return true;}
@@ -7055,8 +7084,22 @@ function openSettings(){sheet.dataset.k='';sheet.classList.add('settings');
 }
 
 /* ---------- Metro FM: the city's radio station (your own songs, DJ talk, ads, weather, news) ---------- */
+/* ---------- Spotify in the radio: a Spotify link plays in a small player docked in the corner (it stays while you build);
+   the Windows app can also hand it to the Spotify app on this PC ---------- */
+const IS_APP=/Electron/i.test(navigator.userAgent),IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();// inside a host page's frame other sites can't be embedded
+function spParse(v){v=(v||'').trim();let m=v.match(/^spotify:(playlist|album|track|artist|show|episode):([A-Za-z0-9]{8,})/);if(m)return{type:m[1],id:m[2]};
+  m=v.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?(playlist|album|track|artist|show|episode)\/([A-Za-z0-9]{8,})/);return m?{type:m[1],id:m[2]}:null;}
+const SpDock=(()=>{let el=null,cur=null;
+  function show(sp){cur=sp;if(!el){el=document.createElement('div');el.id='spDock';document.body.appendChild(el);}
+    const h=sp.type==='track'||sp.type==='episode'?80:152;
+    el.innerHTML=`<div class="sph"><b>🎧 Spotify</b><span>${sp.type}</span><button id="spMin" aria-label="Hide player" title="Hide player">–</button><button id="spX" aria-label="Stop Spotify" title="Stop Spotify">✕</button></div>
+      <iframe title="Spotify player" src="https://open.spotify.com/embed/${sp.type}/${sp.id}?utm_source=generator&theme=0" width="100%" height="${h}" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
+    el.className='';el.style.display='';$('spX').onclick=()=>hide();$('spMin').onclick=()=>{el.classList.toggle('min');$('spMin').textContent=el.classList.contains('min')?'+':'–';};}
+  function hide(){cur=null;if(el){el.innerHTML='';el.style.display='none';}}
+  return{show,hide,get on(){return !!cur;},get cur(){return cur;}};})();
+function spOpenApp(sp){const u='spotify:'+sp.type+':'+sp.id;try{window.open(u,'_blank');}catch(e){}}
 const Radio=(()=>{
-  const st={vol:.7,dj:true,ads:true,wx:true,news:true,voice:''};try{Object.assign(st,JSON.parse(localStorage.getItem('metrob_radio'))||{});}catch(e){}
+  const st={vol:.7,dj:true,ads:true,wx:true,news:true,voice:'',sp:''};try{Object.assign(st,JSON.parse(localStorage.getItem('metrob_radio'))||{});}catch(e){}
   const saveSt=()=>{try{localStorage.setItem('metrob_radio',JSON.stringify(st));}catch(e){}};
   let on=false,songs=[],cur=-1,order=[],db=null,url=null,seg=null,breaks=0,actx=null,bed=null,capT=0,newsQ=[],lastWx='';
   const audio=new Audio();audio.preload='auto';audio.onended=()=>{if(on)afterSong();};audio.onerror=()=>{if(on)afterSong();};
@@ -7120,7 +7163,7 @@ const Radio=(()=>{
     if(st.dj)parts.unshift(['DJ',djLines()]);if(st.ads&&Math.random()<.55)parts.push(['Ad',pick(ADS)]);if(st.news&&(newsQ.length||Math.random()<.4))parts.push(['News',newsLines()]);
     const run=i=>{if(!on)return;if(i>=parts.length){audio.volume=st.vol;playSong();return;}const[who,lines]=parts[i];say(lines,who==='Ad'?'Ad break':who,()=>run(i+1),who==='Ad');};
     jingle(()=>run(0));render();}
-  function setOn(v){on=v;window.RADIO_ON=v;if(!v){audio.pause();if(synth)synth.cancel();if(bed){try{bed.disconnect();}catch(e){}bed=null;}$('rcap').style.display='none';}else{ac();load().then(()=>{breaks=0;lastWx='';jingle(()=>{const L=st.dj?djLines():[];if(st.wx)L.push(...wxLines(false));say(L,'DJ',playSong);});});}
+  function setOn(v){on=v;window.RADIO_ON=v;if(v&&SpDock.on)SpDock.hide();if(!v){audio.pause();if(synth)synth.cancel();if(bed){try{bed.disconnect();}catch(e){}bed=null;}$('rcap').style.display='none';}else{ac();load().then(()=>{breaks=0;lastWx='';jingle(()=>{const L=st.dj?djLines():[];if(st.wx)L.push(...wxLines(false));say(L,'DJ',playSong);});});}
     $('bRadio').classList.toggle('live',v);render();}
   function render(){if(!sheet.classList.contains('open')||!$('rOn'))return;open();}
   // a news flash pushed by the game (disasters, milestones)
@@ -7134,6 +7177,9 @@ const Radio=(()=>{
     <label>On air</label><div class="chips">${[['dj','DJ talk'],['ads','Commercials'],['wx','Weather reports'],['news','City news']].map(([k,n])=>`<button data-rk="${k}" class="${st[k]?'on':''}">${n}</button>`).join('')}</div>
     ${vs.length?`<label for="rVoice">DJ voice</label><select id="rVoice" style="width:100%;padding:8px;border-radius:8px;background:#163a42;color:#fff;border:1px solid rgba(255,255,255,.15)">${vs.map(v=>`<option ${v.name===st.voice?'selected':''}>${v.name.replace(/</g,'&lt;')}</option>`).join('')}</select>`:'<small style="color:var(--mute)">No speech voices found on this computer, so the DJ talks in captions only.</small>'}
     <label>Weather report</label><div class="rwx">${[0,20,40].map((k,i)=>{const ww=i?weatherAt(d+k):w;return`<div>${i?['','Next days','Later'][i]:'Now'}<b>${ic[ww]}</b>${{clear:'Clear',cloudy:'Cloudy',rain:'Rain'}[ww]}<br>${tempNow(d+k,ww)}°C</div>`;}).join('')}</div>
+    <label>Spotify</label><small style="color:var(--mute);display:block">Paste a Spotify link to a playlist, album or song (Share › Copy link). It plays in a small player in the corner while you build, and Metro FM goes quiet. ${IN_FRAME?'Here it opens in Spotify, outside the game. ':''}Full songs play when you are signed in to Spotify${IS_APP?'; in this app the player gives previews, so use “Open in Spotify app” for full songs':' in this browser; otherwise Spotify plays 30-second previews'}.</small>
+    <div class="chips" style="align-items:center"><input id="spIn" value="${(st.sp||'').replace(/"/g,'&quot;')}" placeholder="https://open.spotify.com/playlist/…" aria-label="Spotify link" style="flex:1;min-width:160px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:inherit;font:inherit">
+      ${IN_FRAME?'':'<button id="spPlay" class="on">Play</button>'}${IS_APP?'<button id="spApp">Open in Spotify app</button>':`<a id="spLink" class="btnlink${IN_FRAME?' on':''}" target="_blank" rel="noopener" href="${(()=>{const q=spParse(st.sp);return q?'https://open.spotify.com/'+q.type+'/'+q.id:'https://open.spotify.com/';})()}">Open in Spotify</a>`}${SpDock.on?'<button id="spStop">Stop Spotify</button>':''}</div>
     <label>Your music (${songs.length})</label><small style="color:var(--mute);display:block">Add songs saved on this computer (MP3, M4A, WAV, OGG). They stay in the game on this PC. Without songs the station plays its own tunes.</small>
     <div class="chips"><button id="rAdd" class="on">Add songs…</button></div><input type="file" id="rFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac" multiple style="display:none">
     <div class="rlist">${songs.map((s2,i)=>`<div class="${i===cur&&seg==='song'?'cur':''}"><span>${s2.name.replace(/</g,'&lt;')}</span><button data-rdel="${s2.id}" aria-label="Remove ${s2.name.replace(/"/g,'')}">✕</button></div>`).join('')}</div>`;
@@ -7143,6 +7189,10 @@ const Radio=(()=>{
     $('rVol').oninput=e=>{st.vol=e.target.value/100;audio.volume=st.vol;if(bed)bed.gain.value=st.vol*.22;};$('rVol').onchange=saveSt;
     sheet.querySelectorAll('[data-rk]').forEach(b=>b.onclick=()=>{st[b.dataset.rk]=!st[b.dataset.rk];saveSt();open();});
     if($('rVoice'))$('rVoice').onchange=e=>{st.voice=e.target.value;saveSt();if(synth){synth.cancel();const u=new SpeechSynthesisUtterance('This is your Metro FM DJ.');const v=pickVoice();if(v)u.voice=v;synth.speak(u);}};
+    {const go=app=>{const sp=spParse($('spIn').value);if(!sp){toast('That is not a Spotify link · in Spotify use Share › Copy link');return;}st.sp=$('spIn').value.trim();saveSt();if(on)setOn(false);
+        if(app){spOpenApp(sp);toast('Opening it in the Spotify app');}else{SpDock.show(sp);toast('Spotify is playing in the corner · press play there if it waits');}open();};
+      if($('spPlay'))$('spPlay').onclick=()=>go(false);$('spIn').oninput=()=>{const q=spParse($('spIn').value);if($('spLink'))$('spLink').href=q?'https://open.spotify.com/'+q.type+'/'+q.id:'https://open.spotify.com/';if(q){st.sp=$('spIn').value.trim();saveSt();}};
+      if($('spLink'))$('spLink').onclick=()=>{if(on)setOn(false);};if($('spApp'))$('spApp').onclick=()=>go(true);if($('spStop'))$('spStop').onclick=()=>{SpDock.hide();open();};$('spIn').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&!IN_FRAME)go(false);};}
     $('rAdd').onclick=()=>$('rFile').click();$('rFile').onchange=e=>{addFiles([...e.target.files]).then(open);};
     sheet.querySelectorAll('[data-rdel]').forEach(b=>b.onclick=()=>remove(+b.dataset.rdel).then(open));}
   if(synth&&synth.onvoiceschanged!==undefined)synth.onvoiceschanged=()=>render();

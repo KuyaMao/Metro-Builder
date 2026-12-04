@@ -1,5 +1,5 @@
 // Metro Builder for Windows: a full-screen window around the offline game file.
-const { app, BrowserWindow, Menu, globalShortcut } = require('electron');
+const { app, BrowserWindow, Menu, globalShortcut, shell } = require('electron');
 const path = require('path');
 
 // use the fast graphics card and keep WebGL on even on older drivers
@@ -22,8 +22,11 @@ function createWindow() {
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') { const f = !win.isFullScreen(); win.setFullScreen(f); if (!f) win.maximize(); e.preventDefault(); }
   });
-  // links open nothing inside the game window
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // links open nothing inside the game window; Spotify links (from the radio) go to the Spotify app, or the browser without it
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^spotify:(playlist|album|track|artist|show|episode):[A-Za-z0-9]+$/.test(url) || /^https:\/\/(open|accounts)\.spotify\.com\//.test(url)) shell.openExternal(url).catch(() => { const m = url.match(/^spotify:(\w+):(\w+)$/); if (m) shell.openExternal('https://open.spotify.com/' + m[1] + '/' + m[2]).catch(() => {}); });
+    return { action: 'deny' };
+  });
 }
 
 app.whenReady().then(createWindow);
