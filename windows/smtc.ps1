@@ -88,4 +88,4 @@ function Run($line) {
   return @{ ok = [bool]$r; via = $via }
 }
 if ($Cmd) { try { Out-Json (Run $Cmd) } catch { Out-Json @{ ok = $false; err = $_.Exception.Message } }; exit 0 }
-while ($null -ne ($line = [Console]::In.ReadLine())) { try { Out-Json (Run $line) } catch { Out-Json @{ ok = $false; err = $_.Exception.Message } } }
+while ($null -ne ($line = [Console]::In.ReadLine())) { if (-not $line.Trim()) { continue }; try { Out-Json (Run $line) } catch { Out-Json @{ ok = $false; err = $_.Exception.Message } } }
