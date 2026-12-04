@@ -1,0 +1,22 @@
+name: Spotify helper check
+on:
+  push:
+    branches: [spcheck]
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the Spotify helper
+        shell: powershell
+        run: |
+          $o = powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File windows/smtc.ps1 -Cmd state
+          Write-Output "one-shot: $o"
+          $j = $o | ConvertFrom-Json
+          if ($null -eq $j.ok) { throw 'helper did not answer' }
+          $l = "state`nnext`nshuffle on`nrepeat list`n" | powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File windows/smtc.ps1
+          Write-Output "loop: $l"
+          if (@($l).Count -ne 4) { throw 'helper loop did not answer every command' }
+          foreach ($x in @($l)) { [void]($x | ConvertFrom-Json) }
+      - name: Electron main syntax
+        run: node --check windows/main.js; node --check windows/preload.js
