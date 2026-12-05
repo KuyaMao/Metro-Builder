@@ -5,7 +5,8 @@ const http = require('http');
 const crypto = require('crypto');
 
 const b64url = b => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-recently-played';
+const SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-recently-played';
+// streaming, user-read-email and user-read-private are what Spotify's player (Web Playback SDK) needs for the game's own player
 // only what the in-game Spotify panel shows: the player, your playlists, liked songs, saved albums, recently played and search
 const Q = '(\\?[A-Za-z0-9_=&%.,:+*-]*)?$';
 const PATH_OK = new RegExp('^(\\/me(\\/player(\\/(play|pause|next|previous|shuffle|repeat|seek|devices|currently-playing|volume|queue|recently-played))?|\\/playlists|\\/tracks|\\/albums)?|\\/search|\\/playlists\\/[A-Za-z0-9]{10,40}(\\/items)?|\\/albums\\/[A-Za-z0-9]{10,40}(\\/tracks)?)' + Q);
@@ -89,6 +90,8 @@ module.exports = function createSpotifyApi({ store, openUrl, fetchImpl = globalT
   }
   return {
     login, call,
+    // a fresh access token, only for the game's own player page on this PC (spPlayer.js)
+    access: async () => { if (!tok) return ''; if (Date.now() > tok.exp) await refresh(); return tok.access; },
     status: () => ({ ok: true, on: !!tok, name: (tok && tok.name) || '', id: (tok && tok.id) || '', cid: (tok && tok.cid) || '', scope: (tok && tok.scope) || '', need: tok ? SCOPES.split(' ').filter(x => !(tok.scope || '').split(' ').includes(x)) : [] }),
     logout: () => { tok = null; save(); return { ok: true }; }
   };

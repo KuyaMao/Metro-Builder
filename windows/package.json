@@ -18,6 +18,7 @@
       "preload.js",
       "smtc.ps1",
       "spotifyApi.js",
+      "spPlayer.js",
       "app/**"
     ],
     "win": {

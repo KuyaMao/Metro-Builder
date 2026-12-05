@@ -63,6 +63,8 @@ ipcMain.handle('mb-spapi', async (e, o) => {
   try {
     const S = spotifyApi();
     if (o.op === 'host') return { ok: true, host: require('os').hostname() };   // the PC's name, as the Spotify app shows it in the device list
+    if (o.op === 'player') return await player().start();   // the game's own Spotify player (no Spotify app needed)
+    if (o.op === 'player-status') return player().status();
     if (o.op === 'status') return S.status();
     if (o.op === 'login') return await S.login(o.cid);
     if (o.op === 'logout') return S.logout();
@@ -70,6 +72,18 @@ ipcMain.handle('mb-spapi', async (e, o) => {
     return { ok: false, err: 'bad request' };
   } catch (er) { return { ok: false, err: String(er && er.message || er) }; }
 });
+
+// the game's own Spotify player: Spotify's Web Playback SDK in an Edge app window kept out of sight (see spPlayer.js)
+let spPl = null;
+function player() {
+  if (spPl) return spPl;
+  const hide = () => { if (process.platform !== 'win32') return; for (const t of [300, 1500]) setTimeout(() => { try {
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -Name W -Namespace U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h,int c);'; Get-Process msedge,chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Metro Builder player*' } | ForEach-Object { [U.W]::ShowWindow($_.MainWindowHandle,0) | Out-Null }"], { windowsHide: true, stdio: 'ignore' });
+  } catch (e) {} }, t); };
+  spPl = require('./spPlayer.js')({ getAccess: () => spotifyApi().access(), dataDir: path.join(app.getPath('userData'), 'spotify-player'), hide });
+  return spPl;
+}
+app.on('before-quit', () => { if (spPl) spPl.stop(); });
 
 // use the fast graphics card and keep WebGL on even on older drivers
 app.commandLine.appendSwitch('force_high_performance_gpu');
