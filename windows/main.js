@@ -62,6 +62,7 @@ ipcMain.handle('mb-spapi', async (e, o) => {
   o = o || {};
   try {
     const S = spotifyApi();
+    if (o.op === 'host') return { ok: true, host: require('os').hostname() };   // the PC's name, as the Spotify app shows it in the device list
     if (o.op === 'status') return S.status();
     if (o.op === 'login') return await S.login(o.cid);
     if (o.op === 'logout') return S.logout();

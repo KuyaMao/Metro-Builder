@@ -7296,7 +7296,7 @@ const SP_APP=IS_APP&&!!(window.mbSpotify&&window.mbSpotify.cmd);
 // liked songs, albums, recently played, search, queue, devices), and an optional mini player in the corner.
 // Web version: Spotify's embed player in the corner (whole songs when signed in to Spotify in that browser).
 const SpCtl=(()=>{let hush=0,el=null,S=null,tm=0,shG=false,rpG='None',pend=0,apiOn=false,apiName='',apiId='',apiCid='',apiNeed=[],dev=null,backoff=0,active=false,lastArt='',vol=null;
-  let mini=true;try{dev=localStorage.getItem('metrob_spdev')||null;mini=localStorage.getItem('metrob_spmini')!=='0';}catch(e){}
+  let mini=true,pcName=null,pcId=null;try{dev=localStorage.getItem('metrob_spdev')||'pc';pcId=localStorage.getItem('metrob_sppc');mini=localStorage.getItem('metrob_spmini')!=='0';}catch(e){}
   const smtc=l=>SP_APP?window.mbSpotify.cmd(l).then(r=>r||{ok:false}).catch(()=>({ok:false})):Promise.resolve({ok:false,err:'unavailable'}),
     api=o=>SP_APP&&window.mbSpotify.api?window.mbSpotify.api(o).then(r=>r||{ok:false}).catch(()=>({ok:false})):Promise.resolve({ok:false,err:'unavailable'}),
     call=(m,p,b)=>api({op:'call',method:m,path:p,body:b}),REP={off:'None',context:'List',track:'Track'},REPI={none:'off',list:'context',track:'track'},
@@ -7314,13 +7314,22 @@ const SpCtl=(()=>{let hush=0,el=null,S=null,tm=0,shG=false,rpG='None',pend=0,api
     if(op==='shuffle')return call('PUT','/me/player/shuffle?state='+(arg==='on'));if(op==='repeat')return call('PUT','/me/player/repeat?state='+(REPI[arg]||'off'));
     if(op==='seek')return call('PUT','/me/player/seek?position_ms='+Math.round(+arg*1000));return Promise.resolve({ok:false});}
   async function devices(){if(!apiOn)return[];const d=await call('GET','/me/player/devices');return(d.ok&&d.body&&d.body.devices)||[];}
-  // a device to play on: the chosen one, the active one, this PC, any; with none open, start the Spotify app here and wait for it
-  async function ensureDevice(note){let L=await devices(),pk=L.find(x=>x.id===dev)||L.find(x=>x.is_active)||L.find(x=>x.type==='Computer')||L[0];if(pk)return pk.id;
-    const s2=await smtc('launch');if(!s2||!s2.ok)return null;if(note)note('Starting Spotify on this PC…');
-    for(let i=0;i<25;i++){await sleep(1000);L=await devices();pk=L.find(x=>x.type==='Computer')||L[0];if(pk)return pk.id;}return null;}
-  async function play(body,note){const q=dev?'?device_id='+encodeURIComponent(dev):'';let r=await call('PUT','/me/player/play'+q,body||undefined);
-    if(!r.ok&&(r.status===404||r.err==='NO_ACTIVE_DEVICE'||r.status===502)){const id=await ensureDevice(note);if(!id)return{ok:false,err:'no-device'};
-      r=await call('PUT','/me/player/play?device_id='+encodeURIComponent(id),body||undefined);if(!r.ok&&r.status===404){await sleep(1500);r=await call('PUT','/me/player/play?device_id='+encodeURIComponent(id),body||undefined);}}
+  // where music plays: 'pc' = the Spotify app on this PC (the default, so it never jumps to a TV or phone on its own),
+  // 'active' = whichever device is playing, or one chosen device
+  const isWeb=d=>/web player/i.test(d.name||'');
+  async function pcDev(L){if(pcName==null){const h=await api({op:'host'});pcName=(h&&h.ok&&h.host)||'';}
+    const C=L.filter(d=>d.type==='Computer'&&!isWeb(d));
+    return C.find(d=>d.id===pcId)||C.find(d=>pcName&&String(d.name).toLowerCase()===pcName.toLowerCase())||(C.length===1?C[0]:null);}
+  function keepPc(id){pcId=id;try{localStorage.setItem('metrob_sppc',id);}catch(e){}}
+  // the Spotify app on this PC: found in the device list, or started here and waited for
+  async function findPC(note){let L=await devices(),d=await pcDev(L);if(d){keepPc(d.id);return d.id;}
+    const before=new Set(L.map(x=>x.id)),s2=await smtc('launch');if(!s2||!s2.ok)return null;if(note)note('Starting Spotify on this PC…');
+    for(let i=0;i<25;i++){await sleep(1000);L=await devices();d=await pcDev(L)||L.find(x=>x.type==='Computer'&&!isWeb(x)&&!before.has(x.id));if(d){keepPc(d.id);return d.id;}}return null;}
+  async function ensureDevice(note){if(dev==='pc')return findPC(note);let L=await devices(),pk=(dev!=='active'&&L.find(x=>x.id===dev))||L.find(x=>x.is_active)||await pcDev(L)||L[0];if(pk)return pk.id;return findPC(note);}
+  async function play(body,note){const id=dev==='pc'?await findPC(note):dev!=='active'?dev:null;if(dev==='pc'&&!id)return{ok:false,err:'no-pc'};
+    const q=id?'?device_id='+encodeURIComponent(id):'';let r=await call('PUT','/me/player/play'+q,body||undefined);
+    if(!r.ok&&(r.status===404||r.err==='NO_ACTIVE_DEVICE'||r.status===502)){const id2=await ensureDevice(note);if(!id2)return{ok:false,err:dev==='pc'?'no-pc':'no-device'};
+      r=await call('PUT','/me/player/play?device_id='+encodeURIComponent(id2),body||undefined);if(!r.ok&&(r.status===404||r.status===502)){await sleep(1500);r=await call('PUT','/me/player/play?device_id='+encodeURIComponent(id2),body||undefined);}}
     if(r.ok){hush=0;active=true;quietOthers();setTimeout(refresh,700);}return r;}
   function quietOthers(){if(typeof Radio!=='undefined'){if(Radio.on)Radio.setOn(false);if(Radio.net)Radio.stopNet();}}
   const cmd=l=>apiOn?(l==='state'?apiState():apiDo(l)):smtc(l),
@@ -7364,8 +7373,10 @@ const SpCtl=(()=>{let hush=0,el=null,S=null,tm=0,shG=false,rpG='None',pend=0,api
   function pauseIfPlaying(){hush=Date.now()+6000;if(SP_APP&&S&&S.session&&S.playing){S.playing=false;cmd('pause').then(()=>setTimeout(refresh,250));}}
   async function connect(cid){const r=await api({op:'login',cid});if(r&&r.ok){await readStatus();S=null;active=true;refresh();}return r||{ok:false};}
   async function disconnect(){await api({op:'logout'});apiOn=false;apiName='';S=null;refresh();}
-  async function setDevice(id){dev=id||null;try{if(dev)localStorage.setItem('metrob_spdev',dev);else localStorage.removeItem('metrob_spdev');}catch(e){}
-    if(dev&&apiOn){const r=await call('PUT','/me/player',{device_ids:[dev],play:!!(S&&S.playing)});setTimeout(refresh,700);return r;}return{ok:true};}
+  async function setDevice(v){dev=v||'pc';try{localStorage.setItem('metrob_spdev',dev);}catch(e){}
+    if(dev==='active'||!apiOn)return{ok:true};const id=dev==='pc'?await findPC():dev;if(!id)return{ok:false,err:'no-pc'};
+    // move what is playing over to the chosen device (only when something is playing somewhere else)
+    if(S&&S.session&&S.devId!==id){const r=await call('PUT','/me/player',{device_ids:[id],play:!!S.playing});setTimeout(refresh,700);return r;}return{ok:true};}
   async function readStatus(){const r=await api({op:'status'});apiOn=!!(r&&r.on);apiName=(r&&r.name)||'';apiId=(r&&r.id)||'';apiCid=(r&&r.cid)||'';apiNeed=(r&&r.need)||[];if(apiOn)active=true;}
   // open a pasted link: Premium → play it on a device; else the Spotify app on this PC (media session); web → the embed player
   async function openLink(sp,note){if(!SP_APP){SpDock.show(sp);quietOthers();return{ok:true,embed:true};}active=true;
@@ -7399,7 +7410,7 @@ const SpCtl=(()=>{let hush=0,el=null,S=null,tm=0,shG=false,rpG='None',pend=0,api
     async function playIt(it){note('Starting…');let r;
       if(it.k==='ctx')r=await play({context_uri:it.uri},note);else if(it.k==='pltrk')r=await play({context_uri:it.ctx,offset:{position:it.pos}},note);
       else if(it.k==='trk')r=await play(it.uris?{uris:it.uris.slice(0,50),offset:{position:Math.min(it.pos,49)}}:{uris:[it.uri]},note);else return;
-      const n=$('spNote');if(n){n.style.display=r.ok?'none':'';n.textContent=r.ok?'':r.err==='no-device'?'No Spotify device found: open Spotify on your phone, PC or the web player (or install the Spotify app on this PC), then try again':r.err==='PREMIUM_REQUIRED'?'Spotify says this needs Premium':'Spotify didn’t start it ('+r.err+')';}}
+      const n=$('spNote');if(n){n.style.display=r.ok?'none':'';n.textContent=r.ok?'':r.err==='no-pc'?'Spotify isn’t open on this PC and couldn’t be started: install the Spotify app, or choose another device above':r.err==='no-device'?'No Spotify device found: open Spotify on your phone, PC or the web player (or install the Spotify app on this PC), then try again':r.err==='PREMIUM_REQUIRED'?'Spotify says this needs Premium':'Spotify didn’t start it ('+r.err+')';}}
     function rowsHTML(R){return R.map((it,i)=>row(it.img,it.t,it.s,i,(it.uri&&it.k!=='ctx'?`<button class="spq" data-q="${i}" aria-label="Add to queue" title="Add to queue">+</button>`:'')+(it.open?`<button class="spq" data-o="${i}" aria-label="Show songs" title="Show songs">›</button>`:''))).join('');}
     function bindRows(R){sheet.querySelectorAll('#spList .spr').forEach(e=>{const it=R[+e.dataset.i];e.onclick=ev=>{if(ev.target.closest('button'))return;playIt(it);};e.onkeydown=ev=>{if(ev.key==='Enter')playIt(it);};});
       sheet.querySelectorAll('#spList [data-q]').forEach(b=>b.onclick=()=>{const it=R[+b.dataset.q];call('POST','/me/player/queue?uri='+encodeURIComponent(it.uri)).then(r=>toast(r.ok?'Added to your queue: '+it.t:'Couldn’t add it ('+(r.err||'no device')+')'));});
@@ -7412,7 +7423,8 @@ const SpCtl=(()=>{let hush=0,el=null,S=null,tm=0,shG=false,rpG='None',pend=0,api
       const R=items();L.innerHTML=tab==='se'&&!q?'<p class="spe">Search for a song, artist, album or playlist</p>':R.length?(tab==='lk'?'<div class="spsub"><b>Liked songs</b><button id="spLkAll" class="on">Play all</button></div>':'')+rowsHTML(R):'<p class="spe">Nothing here yet</p>';
       if($('spLkAll'))$('spLkAll').onclick=()=>playIt(apiId?{k:'ctx',uri:'spotify:user:'+apiId+':collection'}:{k:'trk',uri:R[0].uri,uris:R.map(x=>x.uri),pos:0});bindRows(R);}
     async function fillDev(){const sel=$('spDev');if(!sel)return;devs=await devices();const act=devs.find(d=>d.is_active);if(!$('spDev'))return;
-      sel.innerHTML=devs.length?`<option value="">Whichever is active${act?' (now: '+esc(act.name)+')':''}</option>`+devs.map(d=>`<option value="${esc(d.id)}" ${d.id===dev?'selected':''}>${esc(d.name)} · ${esc(d.type)}${d.is_active?' · playing':''}</option>`).join(''):'<option value="">No device open · the game starts Spotify on this PC when you play</option>';}
+      const pc=await pcDev(devs);if(!$('spDev'))return;
+      sel.innerHTML=`<option value="pc" ${dev==='pc'?'selected':''}>This PC${pc?' ('+esc(pc.name)+')':' · starts Spotify here when you play'}</option><option value="active" ${dev==='active'?'selected':''}>Whichever is active${act?' (now: '+esc(act.name)+')':''}</option>`+devs.filter(d=>!pc||d.id!==pc.id).map(d=>`<option value="${esc(d.id)}" ${d.id===dev?'selected':''}>${esc(d.name)} · ${esc(d.type)}${d.is_active?' · playing':''}</option>`).join('');}
     function paintNow(r){if(!isOpen())return;if(!$('spnT'))return;$('spnSt').textContent=status(r);$('spnT').textContent=r.session?(r.title||'Unknown song'):'Nothing playing';
       $('spnA').textContent=r.session?[r.artist,r.album].filter(Boolean).join(' · '):apiOn?'Pick a playlist, album or song below':(r.app?'Start a song in Spotify, or paste a link below':'Paste a link below, or connect Spotify Premium');
       const a=$('spnArt');if(r.art){if(a.getAttribute('src')!==r.art)a.src=r.art;}else a.removeAttribute('src');paintCtl('spn',r);
@@ -7435,14 +7447,14 @@ const SpCtl=(()=>{let hush=0,el=null,S=null,tm=0,shG=false,rpG='None',pend=0,api
       wire('spn');
       sheet.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;try{localStorage.setItem('metrob_sptab',tab);}catch(e){}open();});
       if($('spQ')){$('spQ').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')$('spGo').click();};$('spGo').onclick=()=>{q=$('spQ').value.trim();load();};}
-      if($('spDev')){fillDev();$('spDevR').onclick=fillDev;$('spDev').onchange=e=>setDevice(e.target.value).then(r=>{if(r&&r.ok===false)toast('That device didn’t answer · open Spotify on it first');});}
+      if($('spDev')){fillDev();$('spDevR').onclick=fillDev;$('spDev').onchange=e=>setDevice(e.target.value).then(r=>{if(r&&r.err==='no-pc')toast('Spotify isn’t open on this PC and couldn’t be started');else if(r&&r.ok===false)toast('That device didn’t answer · open Spotify on it first');fillDev();});}
       if($('spVol'))$('spVol').onchange=e=>call('PUT','/me/player/volume?volume_percent='+Math.round(+e.target.value)).then(r=>{if(!r.ok)toast('This device doesn’t let the game change its volume');});
       if($('spRe'))$('spRe').onclick=()=>{toast('A browser tab opens: press Agree, then come back');connect(apiCid).then(r=>{toast(r.ok?'Spotify reconnected':(r.err||'Not reconnected'));open();});};
       $('spIn').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')$('spLnk').click();};
       $('spLnk').onclick=()=>{const sp=spParse($('spIn').value);if(!sp){toast('That is not a Spotify link · in Spotify use Share › Copy link');return;}
         if(IN_FRAME&&!SP_APP){window.open('https://open.spotify.com/'+sp.type+'/'+sp.id,'_blank','noopener');return;}
         openLink(sp,note).then(r=>{if(r&&r.embed){toast('Spotify is playing in the corner · press play there if it waits');return;}const n=$('spNote');if(!n)return;
-          if(apiOn){n.style.display=r.ok?'none':'';n.textContent=r.ok?'':r.err==='no-device'?'No Spotify device found: open Spotify on your phone, PC or the web player (or install the Spotify app on this PC)':'Spotify didn’t start it ('+r.err+')';}
+          if(apiOn){n.style.display=r.ok?'none':'';n.textContent=r.ok?'':r.err==='no-pc'?'Spotify isn’t open on this PC and couldn’t be started: install the Spotify app, or choose another device above':r.err==='no-device'?'No Spotify device found: open Spotify on your phone, PC or the web player (or install the Spotify app on this PC)':'Spotify didn’t start it ('+r.err+')';}
           else toast(r&&r.ok?'Opening it in the Spotify app · if it doesn’t start by itself, press play':'Couldn’t reach the Spotify app · is it installed?');});};
       if($('spCid')){$('spCid').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')$('spCon').click();};
         $('spCon').onclick=()=>{const v=$('spCid').value.trim();$('spCon').disabled=true;$('spCon').textContent='Waiting for Spotify…';toast('A browser tab opens: log in to Spotify and press Agree, then come back here');
@@ -8595,7 +8607,7 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
 G=null;
 showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
-window.MB={VT:VTYPES,get stats(){return stats},zoneVerts:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.material===zoneOvMat&&m.visible)v+=m.geometry.attributes.position.count;});return v;},undo:()=>undoDemolish(),idle:()=>{setTool('view','view');bmenu.classList.remove('open');clearPreview();},finishAll:()=>{for(const t of G.tiles)if(t.b&&t.ref==null){delete t.b.uc;rebuild(t);}},cam:()=>cam,focus:(x,z,d)=>{const t=T(x,z);focusOn(t);if(d)cam.dist=d;},get peds(){return peds},tickN:n=>{for(let i=0;i<n;i++)tick();return stats.pop;},forest:()=>JSON.stringify([FOREST.length,Object.fromEntries(Object.entries(forestK).map(([k,m])=>[k,m.count])),OUTC.size]),saveNow:()=>{save();return (localStorage.getItem("metrob")||"").length;},outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
+window.MB={VT:VTYPES,get stats(){return stats},get sp(){return SpCtl},zoneVerts:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.material===zoneOvMat&&m.visible)v+=m.geometry.attributes.position.count;});return v;},undo:()=>undoDemolish(),idle:()=>{setTool('view','view');bmenu.classList.remove('open');clearPreview();},finishAll:()=>{for(const t of G.tiles)if(t.b&&t.ref==null){delete t.b.uc;rebuild(t);}},cam:()=>cam,focus:(x,z,d)=>{const t=T(x,z);focusOn(t);if(d)cam.dist=d;},get peds(){return peds},tickN:n=>{for(let i=0;i<n;i++)tick();return stats.pop;},forest:()=>JSON.stringify([FOREST.length,Object.fromEntries(Object.entries(forestK).map(([k,m])=>[k,m.count])),OUTC.size]),saveNow:()=>{save();return (localStorage.getItem("metrob")||"").length;},outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
 }
 </script>
