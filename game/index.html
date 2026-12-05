@@ -1941,7 +1941,7 @@ function roadParts0(t,out){
   const outer=[[-.5,-.5,-C,-C],[C,-.5,.5,-C],[-.5,C,-C,.5],[C,C,.5,.5]];if(!(m&1))outer.push([-C,-.5,C,-C]);if(!(m&4))outer.push([-C,C,C,.5]);if(!(m&8))outer.push([-.5,-C,-C,C]);if(!(m&2))outer.push([C,-C,.5,C]);
   for(const d of[1,2,4,8])if(m&d&&ag[d].Ca<C-.002){const a=ag[d].Ca;if(d===1)outer.push([-C,-.5,-a,-C],[a,-.5,C,-C]);if(d===4)outer.push([-C,C,-a,.5],[a,C,C,.5]);if(d===8)outer.push([-.5,-C,-C,-a],[-.5,a,-C,C]);if(d===2)outer.push([C,-C,.5,-a],[C,a,.5,C]);}
   // narrow streets: the sidewalk is sw wide and the rest of the tile is a grass strip (the ground shows through)
-  const E=C+sw,ixAp=!!(t._ramp&&t._ramp[4]&&t._ramp[5]!=='el'&&t._ramp[5]!=='gs'&&!isBigIx(t._ramp[4]===1?T(t.x+t._ramp[0],t.z+t._ramp[1]):T(t.x+2*t._ramp[0],t.z+2*t._ramp[1]))),/* an interchange approach on its embankment: the sidewalk keeps its normal width, the wall stands at its edge */vg=sws!=='n'&&!t.water&&(!t._ramp||t._ramp[5]==='el'||ixAp)&&E<.46&&!hw,F=straight?null:jFil(t);
+  const E=C+sw,ixAp=!!(t._ramp&&t._ramp[4]&&t._ramp[5]!=='el'&&t._ramp[5]!=='gs'&&!isBigIx(t._ramp[4]===1?T(t.x+t._ramp[0],t.z+t._ramp[1]):T(t.x+2*t._ramp[0],t.z+2*t._ramp[1]))),/* an interchange approach on its embankment: the sidewalk keeps its normal width, the wall stands at its edge */vg=sws!=='n'&&!t.water&&(!t._ramp||t._ramp[5]==='el'||t._ramp[5]==='gs'||ixAp)&&E<.46&&!hw,F=straight?null:jFil(t);
   const cDist=(px,pz)=>{let d=Math.hypot(Math.max(0,Math.abs(px)-C),Math.max(0,Math.abs(pz)-C));for(const dd of[1,2,4,8])if(m&dd){const a=ag[dd].Ca,ex=dd&5?Math.max(0,Math.abs(px)-a):Math.max(0,(dd===2?C-px:px+C)),ez=dd&5?Math.max(0,(dd===4?C-pz:pz+C)):Math.max(0,Math.abs(pz)-a);d=Math.min(d,Math.hypot(ex,ez));}return d;};
   for(const[x0,z0,x1,z1]of outer){if(Math.abs(x1-x0)<.002||Math.abs(z1-z0)<.002)continue;
     if(sws==='n'){q(x0,z0,x1,z1,y-.0005,t.water?0x9a958c:RCOL.verge);continue;}
@@ -2673,7 +2673,9 @@ function elevSupport(t,m,X,Z,E,out){const d=t._ramp,W=[],Gd=[],Cp=[],Tn=[],Y=h=>
 // grade separation tile: each road at its own height; the upper one spans on a girder deck, a lowered one runs between trench walls
 function gsParts(J,out){const X=wx(J.x),Z=wx(J.z),H={x:J._ehx||0,z:J._ehz||0},Y=h=>.012+h;
   const Eof=ax=>{const dx=ax==='x'?1:0,dz=1-dx,n=[T(J.x+dx,J.z+dz),T(J.x-dx,J.z-dz)].find(q=>q&&q.road&&!q.water)||J,g=roadGeo(n);return g.C+(g.sws==='n'?.03:g.sw)+.012;};
-  for(const ax of['x','z']){const dx=ax==='x'?1:0,dz=1-dx,E=Eof(ax),h=H[ax],i0=out.road.length,j0=out.bdet.length;J._mOv=dx?10:5;J._gsLift=[dx,dz,0,0,0,'gs'];roadParts(J,out);J._mOv=null;J._gsLift=null;
+  for(const ax of['x','z']){const dx=ax==='x'?1:0,dz=1-dx,E=Eof(ax),h=H[ax],i0=out.road.length,j0=out.bdet.length;J._mOv=dx?10:5;J._gsLift=[dx,dz,0,0,0,'gs'];
+    // each level is drawn as its own road (a street over an expressway gets street lanes and sidewalks, the expressway keeps its full width)
+    {const nr=[T(J.x+dx,J.z+dz),T(J.x-dx,J.z-dz)].find(q=>q&&q.road&&!q.water),sv=[J.rt,J.sw,J.bk];if(nr){J.rt=nr.rt;J.sw=nr.sw;J.bk=nr.bk;}roadParts(J,out);[J.rt,J.sw,J.bk]=sv;}J._mOv=null;J._gsLift=null;
     for(let i=i0;i<out.road.length;i++){const p=out.road[i][0].attributes.position;for(let k=0;k<p.count;k++)p.setY(k,p.getY(k)+h);}
     clipBand(out,i0,j0,(x,z)=>(x-X)*dx+(z-Z)*dz,-.6,.6,(x,z)=>Math.abs(dx?(z-Z):(x-X))>E-.004,null);}
   const up=H.x>=H.z?'x':'z',lo=up==='x'?'z':'x',hu=H[up],hl=H[lo],Eu=Eof(up),El=Eof(lo),W=[],Gd=[],Cp=[];
@@ -6454,10 +6456,14 @@ canvas.addEventListener('wheel',e=>{camAnim=null;cam.dist*=1+Math.sign(e.deltaY)
 function netFilter(list){return list.filter(t=>{if(!t||t.rca||t.rcov||((t.cvo||t.cv)&&tool!=='metroline'&&tool!=='monoline')||(t.icv&&tool!=='metroline'&&tool!=='monoline'))return false;if(tool==='buslane')return t.road&&!t.buslane;if(tool==='tram')return t.road&&!t.tram&&(t.rt==='s'||t.rt==='b')&&!t._ramp&&!(t.el||t.elx||t.elz)&&t.ix!=='gs'&&!t.rail;if(XTOOLS.has(tool))return xOK(t,tool);if(t.b||t.ref!=null)return false;
   if(tool==='rail')return !t.rail&&!t.runway;if(tool==='metroline'||tool==='monoline')return !t.metro&&!t.runway;if(tool==='runway'||tool==='taxiway')return !t.runway&&!t.road&&!t.water&&!t.rail&&!t.metro;return false;});}
 // which tiles a road drag would add, and which existing roads it would convert
+// a tile on the slope up to (or down from) a flyover or underpass: redrawing the street over it keeps the flyover
+const gsNear=t=>{for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]])for(let k=1;k<=5;k++){const q=T(t.x+dx*k,t.z+dz*k);if(!q||!q.road)break;if(q.ix==='gs')return true;}return false;};
 function roadPlan(list){const rt=ROADTOOL[tool],sw=rt==='h'?'n':roadOpt.sw,bk=rt!=='h'&&roadOpt.bk,add=[],up=[];let cost=0;
   list=list.filter(Boolean);const a=list[0],b=list[list.length-1],axis=!a||a===b?15:a.x!==b.x?10:5;
   for(const t of list){if(t.cvo)continue;if(t.cv)continue;if(t.road){if(list.length>1&&!(roadMask(t)&axis))continue; // crossing another road makes a junction, it does not convert it
-if((t.rt||'s')!==rt||(t.sw||'b')!==sw||!!t.bk!==bk||(!t.water&&t.ix!=='gs'&&(t.el||0)!==roadElev)){up.push(t);cost+=Math.max(5,Math.round((roadCost(rt,sw,bk,t.water)-roadCost(t.rt||'s',t.sw||'b',t.bk,t.water)*.5)));}}
+    if(t.ix==='ichg'&&rt!=='h')continue;// a street drawn through an interchange keeps its junction tile an expressway tile
+    if(t.rt==='h'&&rt!=='h'&&list.length>1){const pm=axis===10?5:10;if((roadMask(t)&pm)===pm)continue;}// crossing an expressway never narrows it to a street
+if((t.rt||'s')!==rt||(t.sw||'b')!==sw||!!t.bk!==bk||(!t.water&&t.ix!=='gs'&&!gsNear(t)&&(t.el||0)!==roadElev)){up.push(t);cost+=Math.max(5,Math.round((roadCost(rt,sw,bk,t.water)-roadCost(t.rt||'s',t.sw||'b',t.bk,t.water)*.5)));}}
     else if(!t.b&&t.ref==null&&!t.runway){add.push(t);cost+=roadCost(rt,sw,bk,t.water);}}
   return{add,up,cost};}
 // pedestrian crossings: zebra on a straight street or a junction; footbridge or underpass on a straight street
@@ -6491,7 +6497,7 @@ function commit(list){
     // elevation: existing roads crossed at a height 6 m or more away become grade separations (no junction)
     const la=list.filter(Boolean),ax=la.length>1&&la[0].x!==la[la.length-1].x?'x':'z',ox=ax==='x'?'z':'x',axM=ax==='x'?10:5,gsx=[];
     if(la.length>1)for(const t of la){if(t===la[0]||t===la[la.length-1])continue;// the line's own ends join the roads they touch
-      if(!t.road||t.water||t.cv||t.cvo)continue;const m0=roadMask(t);if(m0&axM&&t.ix!=='gs')continue;const old=t.ix==='gs'?(t['el'+ox]||0):(t.el||0);if(Math.abs(old-roadElev)>=2&&!t.ix||t.ix==='gs')gsx.push([t,old]);}
+      if(!t.road||t.water||t.cv||t.cvo)continue;const m0=roadMask(t);if(m0&axM&&t.ix!=='gs')continue;const old=t.ix==='gs'?(t['el'+ox]||0):(t.el||0);if(Math.abs(old-roadElev)<2&&t.ix==='gs'&&[ox==='x'?T(t.x+1,t.z):T(t.x,t.z+1),ox==='x'?T(t.x-1,t.z):T(t.x,t.z-1)].some(q=>q&&q.road&&q.rt==='h'))continue;/* never brought down to an at-grade crossing of an expressway */if(Math.abs(old-roadElev)>=2&&!t.ix||t.ix==='gs')gsx.push([t,old]);}
     if(!r.add.length&&!r.up.length&&!gsx.length){toast('Already built');return;}if(!spend(r.cost))return;const rt=ROADTOOL[tool];
     for(const t of r.add.concat(r.up))if(!t.water){t.el=roadElev;}
     for(const[t,old]of gsx){if(Math.abs(old-roadElev)>=2){t.ix='gs';t.ixv=null;t['el'+ax]=roadElev;t['el'+ox]=old;t.el=0;}else{t.ix=null;t.el=roadElev;t.elx=t.elz=0;}redrawAround(t);tlDirty=true;}
@@ -6528,12 +6534,28 @@ const RD_ITEMS=['xw','xo','bs','sg','mk','toll','buslane','ped','ix','ixv','el',
 // an interchange / roundabout tile changed: its corner tiles and arms redraw too
 function ixNeighbourDirty(t){for(const k in _ichC)if(k.startsWith(key(t)+'|'))delete _ichC[k];tlDirty=true;lampsDirty=true;for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const c=T(t.x+dx,t.z+dz);if(c)markDirty(c);}}
 // one thing on a road tile removed from its panel (the road stays)
-function removeRoadItem(t,k){if(k==='ix'){ixNeighbourDirty(t);t.ix=null;t.ixv=null;refreshIchg();ixNeighbourDirty(t);}
+// the interchange a tile belongs to: its junction tile, a ramp corner, or a highway or street arm inside its footprint
+function ichgOf(t){if(!t||!G)return null;if(t.ix==='ichg')return t;if(t.icv!=null){const J=G.tiles[t.icv];if(J&&J.ix==='ichg')return J;}if(!t.road)return null;
+  for(let dz=-STK_A-1;dz<=STK_A+1;dz++)for(let dx=-STK_A-1;dx<=STK_A+1;dx++){if(dx&&dz)continue;const J=T(t.x+dx,t.z+dz);if(J&&J.ix==='ichg'&&Math.abs(dx+dz)<=ixArms(J)+1)return J;}return null;}
+// remove only the interchange: both roads stay. A street left crossing the expressway passes over it on a plain bridge
+// (no at-grade crossing on an expressway); only where a bridge can't fit does it stay a junction
+function removeIchg(J){const I=ichgInfo(J),X=I?I.X:roadNeighbors(J).filter(n=>!ihH(J,n));ixNeighbourDirty(J);J.ix=null;J.ixv=null;refreshIchg();ixNeighbourDirty(J);
+  if(X.length===2&&J.rt==='h'){const ax=X[0].x!==J.x?'x':'z';for(const lv of['f','u'])if(gsInfo(J,lv,ax)){J.ix='gs';J.ixv=lv+ax;for(let dx=-6;dx<=6;dx++)for(let dz=-6;dz<=6;dz++){const c=T(J.x+dx,J.z+dz);if(c)markDirty(c);}break;}}
+  redrawAround(J);tlDirty=true;lampsDirty=true;dirty=true;}
+function removeRoadItem(t,k){if(k==='ix'&&t.ix==='ichg'){removeIchg(t);}
+  else if(k==='ix'){ixNeighbourDirty(t);t.ix=null;t.ixv=null;refreshIchg();ixNeighbourDirty(t);}
   else if(k==='xw'){t.xw=false;t.xo=null;}else if(k==='sg'||k==='mk')t[k]=null;else if(k==='tram'){t.tram=false;t.tst=false;netT=0;}else t[k]=false;
   if(k==='sg'||k==='mk')lampsDirty=true;redrawAround(t);for(const[dx,dz]of[[2,0],[-2,0],[0,2],[0,-2]]){const n=T(t.x+dx,t.z+dz);if(n&&n.road)markDirty(n);}dirty=true;netT=0;Snd.play('demolish');updateHUD();}
 function demolish(list,mode,whole){
   const snap={roads:[],blds:[],trees:[],zones:[],nets:[],cost:0};const seen=new Set();let natHit=0;
-  for(let t of list){if(t.rca||rcEnd(t)){if(natEnd(t))natHit++;continue;}
+  const L=new Set(list),la=list[0],lb=list[list.length-1],lAx=la&&lb&&la!==lb?(la.x!==lb.x?'x':'z'):null;
+  for(let t of list){
+    // an interchange whose expressway is not being demolished with it: the expressway keeps its tile. With the crossing street
+    // demolished it becomes a plain expressway tile; tapped on its own, only the interchange goes (the street bridges over)
+    if(t.road&&t.ix==='ichg'&&mode!=='demB'&&!(t.b||t.ref!=null)){const nb=roadNeighbors(t),Hn=nb.filter(n=>ihH(t,n)),Xn=nb.filter(n=>!ihH(t,n));
+      if(Hn.length&&!Hn.every(n=>L.has(n))){(snap.ixr=snap.ixr||[]).push([t,t.ix,t.ixv]);if(Xn.some(n=>L.has(n))){ixNeighbourDirty(t);t.ix=null;t.ixv=null;refreshIchg();redrawAround(t);}else removeIchg(t);snap.cost+=5;continue;}}
+    // a whole street demolished through a crossing: the other road keeps its junction tile and stays connected
+    if(whole&&lAx&&t.road&&isJn(t)&&!t.b){const pA=lAx==='x'?[T(t.x,t.z-1),T(t.x,t.z+1)]:[T(t.x-1,t.z),T(t.x+1,t.z)];if(pA.every(n=>n&&n.road&&!L.has(n))){if(t.ix==='gs'){(snap.ixr=snap.ixr||[]).push([t,t.ix,t.ixv]);t.ix=null;t.ixv=null;redrawAround(t);}continue;}}if(t.rca||rcEnd(t)){if(natEnd(t))natHit++;continue;}
     const isB=t.b||t.ref!=null;
     if(natEnd(t)&&!isB){if(t.road&&mode!=='demB'&&(t.buslane||t.xw||t.bs||t.toll)){snap.nets.push({t,f:[t.rail,t.metro,t.runway,t.buslane,t.xw,t.xo,t.bs,t.tram,t.tst,t.toll]});t.buslane=false;t.xw=false;t.bs=false;t.toll=false;redrawAround(t);netT=0;snap.cost+=5;}else if(t.road||t.rail||t.cv||t.cvo)natHit++;continue;}
     if(isB&&mode!=='demR'){const r=t.ref!=null?G.tiles[t.ref]:t;if(seen.has(r))continue;seen.add(r);snap.blds.push({t:r,b:JSON.parse(JSON.stringify(r.b))});removeBuilding(r);snap.cost+=50;}
@@ -6546,15 +6568,15 @@ function demolish(list,mode,whole){
     else if(mode==='bulldoze'&&t.zone&&!t.b){snap.zones.push({t,z:t.zone,zo:t.zo||0});t.zone=null;t.zo=0;drawTile(t);}
   }
   if(snap.rp&&snap.rp.some(([,v])=>v[RD_ITEMS.indexOf('ix')]))refreshIchg();
-  if(!snap.curves&&!snap.roads.length&&!snap.blds.length&&!snap.trees.length&&!snap.zones.length&&!snap.nets.length){toast(natHit?'The last tile of the national expressway or the intercity railway at the map edge links the city to the rest of the country: it can’t be demolished':mode==='demR'?'No road there':mode==='demB'?'No building there':'Nothing to demolish (natural trees stay; building on the land clears them)');return;}
+  if(!snap.curves&&!snap.roads.length&&!snap.blds.length&&!snap.trees.length&&!snap.zones.length&&!snap.nets.length&&!snap.ixr){toast(natHit?'The last tile of the national expressway or the intercity railway at the map edge links the city to the rest of the country: it can’t be demolished':mode==='demR'?'No road there':mode==='demB'?'No building there':'Nothing to demolish (natural trees stay; building on the land clears them)');return;}
   if(G.mode==='career')G.money-=snap.cost;Snd.play('demolish');
   undoSnap=snap;dirty=true;
-  const n=[];if(snap.blds.length)n.push(snap.blds.length+' building'+(snap.blds.length>1?'s':''));if(snap.curves)n.push(snap.curves+' curved road'+(snap.curves>1?'s':''));if(snap.roads.length)n.push(snap.roads.length+' road tile'+(snap.roads.length>1?'s':''));if(snap.nets.length)n.push(snap.nets.length+' track/lane tile'+(snap.nets.length>1?'s':''));if(snap.trees.length)n.push(snap.trees.length+' tree'+(snap.trees.length>1?'s':''));
+  const n=[];if(snap.ixr)n.push(snap.ixr.length+' interchange'+(snap.ixr.length>1?'s':''));if(snap.blds.length)n.push(snap.blds.length+' building'+(snap.blds.length>1?'s':''));if(snap.curves)n.push(snap.curves+' curved road'+(snap.curves>1?'s':''));if(snap.roads.length)n.push(snap.roads.length+' road tile'+(snap.roads.length>1?'s':''));if(snap.nets.length)n.push(snap.nets.length+' track/lane tile'+(snap.nets.length>1?'s':''));if(snap.trees.length)n.push(snap.trees.length+' tree'+(snap.trees.length>1?'s':''));
   toast('Demolished '+(n.join(', ')||'zoning')+' · tap Undo to restore');renderCats();updateHUD();
 }
 function undoDemolish(){
   const s=undoSnap;if(!s){toast('Nothing to undo');return;}
-  s.roads.forEach(t=>{if(!t.b&&t.ref==null){t.road=true;t.tree=false;}});(s.rp||[]).forEach(([t,v])=>{if(t.road)RD_ITEMS.forEach((k,i)=>t[k]=v[i]);});if(s.rp)refreshIchg();s.roads.forEach(redrawAround);
+  s.roads.forEach(t=>{if(!t.b&&t.ref==null){t.road=true;t.tree=false;}});(s.ixr||[]).forEach(([t,ix,ixv])=>{if(t.road){t.ix=ix;t.ixv=ixv;if(ix==='ichg')ichgUnder(t);redrawAround(t);}});if(s.ixr)refreshIchg();(s.rp||[]).forEach(([t,v])=>{if(t.road)RD_ITEMS.forEach((k,i)=>t[k]=v[i]);});if(s.rp)refreshIchg();s.roads.forEach(redrawAround);
   (s.nets||[]).forEach(({t,f})=>{if(!t.b&&t.ref==null){[t.rail,t.metro,t.runway,t.buslane,t.xw,t.xo,t.bs,t.tram,t.tst,t.toll]=f;t.tram=!!t.tram;t.tst=!!t.tst;t.toll=!!t.toll;redrawAround(t);}});netT=0;
   s.zones.forEach(({t,z,zo})=>{if(!t.b&&!t.road){t.zone=z;t.zo=zo||0;drawTile(t);}});
   s.trees.forEach(t=>{if(!t.b&&!t.road&&t.ref==null){t.tree=true;t.ptree=true;setTree(t);}});
@@ -6578,6 +6600,7 @@ window.addEventListener('wheel',e=>{if(!sheet.classList.contains('open')||!sheet
 function selectTile(t){
   if(t.ref!=null)t=G.tiles[t.ref];
   if(!t.b){
+    {const J=ichgOf(t);if(J){selT=null;ixSheet(J);return;}}
     if(t.road){selT=null;roadSheet(t);return;}
     if(t.zone&&t.ref==null&&!t.road&&!t.rail&&!t.runway){selT=null;lotSheet(t);return;}
     if(t.rail||t.metro||t.runway||t.tram||(t.water&&t.dug)||(t.tree&&t.ptree)){selT=null;netSheet(t);return;}
@@ -6630,6 +6653,15 @@ function roadSheet(t){const g=roadGeo(t),list=roadSel.all?streetOf(t):[t],rtK=t.
   sheet.querySelectorAll('[data-rmi]').forEach(b=>b.onclick=()=>{const k=b.dataset.rmi,l=b.textContent.replace(/^Remove /,'');removeRoadItem(t,k);toast(l[0].toUpperCase()+l.slice(1)+' removed');if(t.road)roadSheet(t);else sheet.classList.remove('open');});
 }
 // what sits on a road tile that can be taken off on its own
+// an interchange: what it is, settings of the two roads, and what to remove (only the interchange, or the crossing street)
+function ixSheet(J){const o=IX_OPTS.find(([k])=>k===ixOf(J)),nm=o?o[1]:'Interchange',I=ichgInfo(J),Xa=I&&I.X[0],Ha=I&&I.H[0],hh=hhJ(J);
+  sheet.innerHTML=`<button class="close" id="eClose">Close</button><h2>${nm}</h2><p style="color:var(--mute);margin:0 0 10px">${hh?'Ramps link the two expressways.':'Ramps link the expressway and the crossing street.'} Remove only the interchange (${hh?'one expressway then crosses over the other on a plain bridge where it fits':'the street then crosses over the expressway on a plain bridge where it fits'}), or demolish the crossing ${hh?'expressway':'street'} (the other road stays whole).</p>
+  <div class="chips">${Ha?'<button id="ixHw">Expressway settings</button>':''}${Xa?`<button id="ixXs">${hh?'Other expressway':'Street'} settings</button>`:''}</div>
+  <div class="chips" style="margin-top:12px"><button id="ixRm" style="font-weight:700">Remove interchange only</button>${Xa?`<button id="ixDx" style="background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700">Demolish crossing ${hh?'expressway':'street'}</button>`:''}</div>`;
+  sheet.classList.add('open');bmenu.classList.remove('open');$('eClose').onclick=()=>sheet.classList.remove('open');
+  if($('ixHw'))$('ixHw').onclick=()=>roadSheet(Ha);if($('ixXs'))$('ixXs').onclick=()=>roadSheet(Xa);
+  $('ixRm').onclick=()=>{sheet.classList.remove('open');demolish([J],'demR');};
+  if($('ixDx'))$('ixDx').onclick=()=>{sheet.classList.remove('open');demolish(streetOf(Xa),'demR',true);};}
 function roadItems(t){const r=[];if(t.toll)r.push(['toll','toll booth']);if(t.bs)r.push(['bs','bus stop']);if(t.xw)r.push(['xw',t.xo?'pedestrian '+(t.xo==='over'?'bridge':'underpass'):'crosswalk']);
   if(t.sg)r.push(['sg','traffic sign']);if(t.mk)r.push(['mk','road marking']);if(t.buslane)r.push(['buslane','bus lane']);if(t.ped)r.push(['ped','pedestrian street']);if(t.tram)r.push(['tram','tram track']);
   if(t.ix&&t.ix!=='gs'){const o=IX_OPTS.find(([k])=>k===ixOf(t));r.push(['ix',(o?o[1]:'junction layout').toLowerCase()]);}return r;}
