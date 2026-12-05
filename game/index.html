@@ -708,6 +708,9 @@ function plotInfo(i){const px=i%NP,pz=Math.floor(i/NP);let w=0,tr=0,rd=0;for(let
 // an interchange tile carries the highway that passes under the bridge: the road under keeps the highway's full width, with no
 // sidewalks, crossings or stop lines (it took the crossing street's type when the street was there first)
 const ichgUnder=t=>{if(t&&t.ix==='ichg'&&t.rt!=='h'&&roadNeighbors(t).some(n=>n.rt==='h')){t.rt='h';t.sw='n';t.bk=false;t.xw=false;markDirty(t);}};
+// only the last tile of the national expressway / intercity railway at each map edge is protected (the link to the rest of the
+// country); the rest can be removed and rebuilt like any road or railway
+const natEnd=t=>!!t&&!!t.nat&&(t.x===0||t.z===0||t.x===N-1||t.z===N-1);
 function natMark(){const H=Math.floor(N/2),mark=(R,z0,f)=>{for(let i=0;i<R.length-1;i++){const[a,da]=R[i],[b,db]=R[i+1];
     for(let z=z0+Math.min(da,db)-1;z<=z0+Math.max(da,db)+1;z++)for(let x=Math.max(0,a-1);x<=Math.min(N-1,b+1);x++){const t=T(x,z);if(t&&f(t))t.nat=1;}}};
   const hc=t=>{const c=G.curves&&G.curves[t.cv||t.cvo];return !!c&&c.rt==='h';};mark(HW_RT,H,t=>(t.road&&t.rt==='h')||hc(t));mark(RL_RT,RAIL_Z,t=>t.rail||t.rca||t.rcov);G.natv=1;}
@@ -6459,9 +6462,9 @@ function removeRoadItem(t,k){if(k==='ix'){ixNeighbourDirty(t);t.ix=null;t.ixv=nu
   if(k==='sg'||k==='mk')lampsDirty=true;redrawAround(t);for(const[dx,dz]of[[2,0],[-2,0],[0,2],[0,-2]]){const n=T(t.x+dx,t.z+dz);if(n&&n.road)markDirty(n);}dirty=true;netT=0;Snd.play('demolish');updateHUD();}
 function demolish(list,mode,whole){
   const snap={roads:[],blds:[],trees:[],zones:[],nets:[],cost:0};const seen=new Set();let natHit=0;
-  for(let t of list){if(t.rca||rcEnd(t)){if(t.nat)natHit++;continue;}
+  for(let t of list){if(t.rca||rcEnd(t)){if(natEnd(t))natHit++;continue;}
     const isB=t.b||t.ref!=null;
-    if(t.nat&&!isB){if(t.road&&mode!=='demB'&&(t.buslane||t.xw||t.bs||t.toll)){snap.nets.push({t,f:[t.rail,t.metro,t.runway,t.buslane,t.xw,t.xo,t.bs,t.tram,t.tst,t.toll]});t.buslane=false;t.xw=false;t.bs=false;t.toll=false;redrawAround(t);netT=0;snap.cost+=5;}else if(t.road||t.rail||t.cv||t.cvo)natHit++;continue;}
+    if(natEnd(t)&&!isB){if(t.road&&mode!=='demB'&&(t.buslane||t.xw||t.bs||t.toll)){snap.nets.push({t,f:[t.rail,t.metro,t.runway,t.buslane,t.xw,t.xo,t.bs,t.tram,t.tst,t.toll]});t.buslane=false;t.xw=false;t.bs=false;t.toll=false;redrawAround(t);netT=0;snap.cost+=5;}else if(t.road||t.rail||t.cv||t.cvo)natHit++;continue;}
     if(isB&&mode!=='demR'){const r=t.ref!=null?G.tiles[t.ref]:t;if(seen.has(r))continue;seen.add(r);snap.blds.push({t:r,b:JSON.parse(JSON.stringify(r.b))});removeBuilding(r);snap.cost+=50;}
     else if((t.rail||t.metro||t.runway||t.buslane||t.xw||t.xo||t.bs||t.tram||t.toll)&&mode!=='demB'&&!(whole&&t.road&&!t.rail&&!t.metro&&!t.runway)){snap.nets.push({t,f:[t.rail,t.metro,t.runway,t.buslane,t.xw,t.xo,t.bs,t.tram,t.tst,t.toll]});t.rail=t.metro=t.runway=t.buslane=t.tram=t.tst=false;t.xw=false;t.xo=null;t.bs=false;t.toll=false;redrawAround(t);netT=0;snap.cost+=5;}
     else if((t.cv||t.cvo)&&mode!=='demB'){const id=t.cv||t.cvo;if(seen.has(id))continue;seen.add(id);const n=removeCurve(id);snap.cost+=5*n;snap.curves=(snap.curves||0)+1;}
@@ -6472,7 +6475,7 @@ function demolish(list,mode,whole){
     else if(mode==='bulldoze'&&t.zone&&!t.b){snap.zones.push({t,z:t.zone,zo:t.zo||0});t.zone=null;t.zo=0;drawTile(t);}
   }
   if(snap.rp&&snap.rp.some(([,v])=>v[RD_ITEMS.indexOf('ix')]))refreshIchg();
-  if(!snap.curves&&!snap.roads.length&&!snap.blds.length&&!snap.trees.length&&!snap.zones.length&&!snap.nets.length){toast(natHit?'The national expressway and the intercity railway belong to the country: they can’t be demolished':mode==='demR'?'No road there':mode==='demB'?'No building there':'Nothing to demolish (natural trees stay; building on the land clears them)');return;}
+  if(!snap.curves&&!snap.roads.length&&!snap.blds.length&&!snap.trees.length&&!snap.zones.length&&!snap.nets.length){toast(natHit?'The last tile of the national expressway or the intercity railway at the map edge links the city to the rest of the country: it can’t be demolished':mode==='demR'?'No road there':mode==='demB'?'No building there':'Nothing to demolish (natural trees stay; building on the land clears them)');return;}
   if(G.mode==='career')G.money-=snap.cost;Snd.play('demolish');
   undoSnap=snap;dirty=true;
   const n=[];if(snap.blds.length)n.push(snap.blds.length+' building'+(snap.blds.length>1?'s':''));if(snap.curves)n.push(snap.curves+' curved road'+(snap.curves>1?'s':''));if(snap.roads.length)n.push(snap.roads.length+' road tile'+(snap.roads.length>1?'s':''));if(snap.nets.length)n.push(snap.nets.length+' track/lane tile'+(snap.nets.length>1?'s':''));if(snap.trees.length)n.push(snap.trees.length+' tree'+(snap.trees.length>1?'s':''));
@@ -6513,10 +6516,10 @@ function selectTile(t){
 }
 // railway, metro, monorail, runway, a dug canal or a tree: what it is and a Demolish button
 function netSheet(t){const nm=t.rail&&t.nat?'Intercity railway':t.rail?'Railway':t.metro?(t.mono?'Monorail':'Metro line'):t.runway?(t.runway==='taxi'?'Taxiway':'Runway'):t.tram?'Tram track':t.water?'Canal':'Tree',
-    sub=t.rail&&t.nat?'The national railway across the map: intercity trains use it. Build a station beside it; it can’t be demolished.':t.rail?'Trains run on it between stations.':t.metro?(t.mono?'Elevated monorail track.':'Underground metro track.'):t.runway?'Part of an airport.':t.tram?'Trams run on it between tram stops.':t.water?'Water you dug. Boats can use it.':'One tree on open land.',
+    sub=t.rail&&t.nat?'The national railway across the map: intercity trains use it. Build a station beside it.'+(natEnd(t)?' This last tile at the map edge can’t be demolished.':' Removing a piece cuts the line until you rebuild it.'):t.rail?'Trains run on it between stations.':t.metro?(t.mono?'Elevated monorail track.':'Underground metro track.'):t.runway?'Part of an airport.':t.tram?'Trams run on it between tram stops.':t.water?'Water you dug. Boats can use it.':'One tree on open land.',
     act=t.water?'Fill in':t.tree&&!t.rail&&!t.metro&&!t.runway&&!t.tram?'Remove tree':'Demolish';
   sheet.innerHTML=`<button class="close" id="eClose">Close</button><h2>${nm}</h2><p style="color:var(--mute);margin:0 0 10px">${sub}</p>
-  ${t.nat&&t.rail?'':`<button id="nDel" style="width:100%;background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700">${act}</button>`}`;
+  ${natEnd(t)?'':`<button id="nDel" style="width:100%;background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700">${act}</button>`}`;
   sheet.classList.add('open');bmenu.classList.remove('open');$('eClose').onclick=()=>sheet.classList.remove('open');
   if($('nDel'))$('nDel').onclick=()=>{sheet.classList.remove('open');
     if(t.water&&t.dug){if(!owned(t)){landHint();return;}t.water=false;t.dug=false;redrawAround(t);shoreDirty=true;hillDirty=true;dirty=true;Snd.play('demolish');toast('Canal filled in');return;}
@@ -6543,7 +6546,7 @@ function roadSheet(t){const g=roadGeo(t),list=roadSel.all?streetOf(t):[t],rtK=t.
   ${g.hw?'':`<label>Sidewalks</label><div class="seg">${[['n','None'],['b','Standard'],['t','With trees']].map(([k,l])=>`<button data-rsw="${k}" class="${g.sws===k?'on':''}">${l}${g.sws===k?'':pr(price(rtK,k,!!t.bk))}</button>`).join('')}</div>
   <label>Bike lanes</label><div class="seg"><button data-rbk="1" class="${t.bk?'on':''}">On${t.bk?'':pr(price(rtK,t.sw||'b',true))}</button><button data-rbk="0" class="${t.bk?'':'on'}">Off</button></div>`}
   ${(()=>{const it=roadItems(t);return it.length?`<label>On this road</label><div class="chips">${it.map(([k,l])=>`<button data-rmi="${k}">Remove ${l}</button>`).join('')}</div>`:'';})()}
-  <div class="chips" style="margin-top:14px">${t.nat?'<small style="color:var(--mute)">The national expressway: it links the city to the rest of the country and can’t be demolished.</small>':`<button id="dRoad" style="background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700">Demolish ${roadSel.all?'street':'tile'}</button>`}</div>`;
+  <div class="chips" style="margin-top:14px">${natEnd(t)?'<small style="color:var(--mute)">The national expressway’s last tile at the map edge: it links the city to the rest of the country and can’t be demolished.</small>':`<button id="dRoad" style="background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700">Demolish ${roadSel.all?'street':'tile'}</button>`}</div>`;
   sheet.classList.add('open');bmenu.classList.remove('open');$('eClose').onclick=()=>sheet.classList.remove('open');
   {const k=snKey(t),save=()=>{const v=$('snIn').value.trim().slice(0,40);G.sn=G.sn||{};if(v&&v!==snName(k,t.rt||'s'))G.sn[k]=v;else if(!v)delete G.sn[k];dirty=true;roadSheet(t);toast('Street renamed');};$('snSave').onclick=save;$('snIn').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')save();};if($('snReset'))$('snReset').onclick=()=>{delete G.sn[k];dirty=true;roadSheet(t);};}
   $('rsAll').onclick=()=>{roadSel.all=true;roadSheet(t);};$('rsOne').onclick=()=>{roadSel.all=false;roadSheet(t);};
