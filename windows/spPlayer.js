@@ -77,7 +77,9 @@ module.exports = function createPlayer({ getAccess, dataDir, spawnImpl = spawn, 
     try { fs.mkdirSync(dataDir, { recursive: true }); } catch (e) {}
     proc = spawnImpl(exe, ['--app=' + url, '--user-data-dir=' + dataDir, '--no-first-run', '--no-default-browser-check', '--disable-sync',
       '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-      '--window-size=420,260', '--window-position=-32000,-32000'], { windowsHide: true, stdio: 'ignore' });
+      '--window-size=420,260', '--window-position=-32000,-32000',
+      // sound only: no graphics card work, no extensions, one page process (keeps the game's frame rate for the game)
+      '--disable-gpu', '--disable-extensions', '--disable-features=msEdgeStartupBoost,Translate,EdgeCollections', '--renderer-process-limit=1'], { windowsHide: true, stdio: 'ignore' });
     proc.on('exit', () => { proc = null; dev = null; settle(); });
     proc.on('error', () => { proc = null; lastErr = 'no-browser'; settle(); });
     return true;
