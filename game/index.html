@@ -4877,8 +4877,11 @@ const rsGrp=new THREE.Group();scene.add(rsGrp);const rsLensA=new THREE.MeshBasic
 // signal poles at each ramp terminal: one head faces traffic on the crossing road, one faces the exit ramp
 function rampSigBuild(){for(const m of rsGrp.children)m.geometry.dispose();rsGrp.clear();if(!G)return;const parts=[],A=[],B=[];
   for(const J of G.tiles){if(!J.road||!rampSig(J))continue;const I=ichgInfo(J);if(!I)continue;const cx=wx(J.x),cz=wx(J.z),y0=.012+ICH_H*0;
-    for(const X of I.X){const dx=X.x-J.x,dz=X.z-J.z,tt=ixTT(J),px=-dz,pz=dx,w=rtOf(X).cw+.07;
-      for(const sg of[-1,1]){const x=cx+dx*tt+px*sg*w,z=cz+dz*tt+pz*sg*w,y=surfY(X,cx+dx*tt,cz+dz*tt)-.012;
+    for(const X of I.X){const dx=X.x-J.x,dz=X.z-J.z,tt=ixTT(J),px=-dz,pz=dx,w=rtOf(X).cw+.07,
+        // the pole stands on the corner just past the ramp's mouth (its half-width and rounded kerb), never in the mouth itself
+        // (single-point: the ramps open where the deck's sidewalks end, so the poles stand on the deck sidewalk just before them)
+        rp=J.ixv==='s'?.3:tt+RW+.15,T2=T(J.x+dx*Math.round(rp),J.z+dz*Math.round(rp))||X;
+      for(const sg of[-1,1]){const x=cx+dx*rp+px*sg*w,z=cz+dz*rp+pz*sg*w,y=(J.ixv==='s'?surfY(X,cx+dx*.52,cz+dz*.52):surfY(T2,cx+dx*rp,cz+dz*rp))-.012;
         parts.push([new THREE.CylinderGeometry(.008,.01,.28,6).translate(x,y+.14,z),0x3b3f44]);
         const head=(fx,fz,arr)=>{const hx=x+fx*.02,hz=z+fz*.02;parts.push([new THREE.BoxGeometry(Math.abs(fz)>.5?.022:.016,.05,Math.abs(fz)>.5?.016:.022).translate(hx,y+.25,hz),0x202326]);arr.push(new THREE.SphereGeometry(.007,8,6).translate(hx+fx*.009,y+.258,hz+fz*.009));};
         head(dx,dz,A);head(-px*sg,-pz*sg,B);}}}
