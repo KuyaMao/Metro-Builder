@@ -35,15 +35,16 @@ ipcMain.handle('mb-spotify', async (e, line) => {
   const m = line.match(/^open spotify:(playlist|album|track|artist|show|episode):([A-Za-z0-9]{10,40})$/);
   // start the Spotify app in the background (the game stays in front): it then shows up as a device the radio can play on
   const back = () => { for (const t of [1200, 3000, 6000]) setTimeout(() => { if (win && !win.isDestroyed()) win.focus(); }, t); };
+  if (line === 'launch' || m) spUsed.smtc = true;
   if (line === 'launch') { try { await shell.openExternal('spotify:'); back(); return { ok: true }; } catch (er) { return { ok: false, err: 'no-app' }; } }
   if (m) { try { await shell.openExternal('spotify:' + m[1] + ':' + m[2]); back(); return { ok: true }; } catch (er) { shell.openExternal('https://open.spotify.com/' + m[1] + '/' + m[2]).catch(() => {}); return { ok: false, err: 'no-app' }; } }
   if (!SP_CMD.test(line)) return { ok: false, err: 'bad command' };
+  if (/^(play|toggle)$/.test(line)) spUsed.smtc = true;
   const r = await spCmd(line);
   // a shuffle / repeat sent as keys to the Spotify window: bring the game back to the front
   if (r && r.via === 'keys' && win && !win.isDestroyed()) setTimeout(() => { if (!win.isDestroyed()) { win.focus(); if (!win.isFullScreen()) win.show(); } }, 250);
   return r;
 });
-app.on('before-quit', () => { if (sp) try { sp.kill(); } catch (e) {} });
 
 // Spotify Premium (any device) through the Web API: the player's own Client ID, PKCE sign-in, refresh token kept encrypted on this PC
 let spApi = null;
@@ -63,11 +64,12 @@ ipcMain.handle('mb-spapi', async (e, o) => {
   try {
     const S = spotifyApi();
     if (o.op === 'host') return { ok: true, host: require('os').hostname() };   // the PC's name, as the Spotify app shows it in the device list
-    if (o.op === 'player') return await player().start();   // the game's own Spotify player (no Spotify app needed)
+    if (o.op === 'player') { spUsed.api = true; return await player().start(); }   // the game's own Spotify player (no Spotify app needed)
     if (o.op === 'player-status') return player().status();
     if (o.op === 'status') return S.status();
     if (o.op === 'login') return await S.login(o.cid);
     if (o.op === 'logout') return S.logout();
+    if (o.op === 'call' && /^\/me\/player\/play/.test(String(o.path || ''))) spUsed.api = true;
     if (o.op === 'call') return await S.call(String(o.method || 'GET'), String(o.path || ''), o.body);
     return { ok: false, err: 'bad request' };
   } catch (er) { return { ok: false, err: String(er && er.message || er) }; }
@@ -83,7 +85,26 @@ function player() {
   spPl = require('./spPlayer.js')({ getAccess: () => spotifyApi().access(), dataDir: path.join(app.getPath('userData'), 'spotify-player'), hide });
   return spPl;
 }
-app.on('before-quit', () => { if (spPl) spPl.stop(); });
+
+// the game's player windows left behind (after a crash): any Edge/Chrome running with the player's own profile folder
+function killPlayerBrowsers(sync = true) {
+  if (process.platform !== 'win32') return;
+  try { require('child_process')[sync ? 'spawnSync' : 'spawn']('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' OR Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*MetroBuilder*spotify-player*' -or $_.CommandLine -like '*Metro Builder*spotify-player*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"], sync ? { windowsHide: true, timeout: 5000 } : { windowsHide: true, stdio: 'ignore' }); } catch (e) {}
+}
+// leaving the game stops the music it started: Spotify is paused (on whatever device it plays), the game's player closes
+let spUsed = { api: false, smtc: false }, quitting = false;
+app.on('before-quit', e => {
+  if (quitting) return;
+  quitting = true;
+  const done = () => { if (spPl) spPl.stop(); killPlayerBrowsers(); if (sp) try { sp.kill(); } catch (er) {} };
+  if (!spUsed.api && !spUsed.smtc) { done(); return; }
+  e.preventDefault();
+  const pauses = [];
+  if (spUsed.api && spApi && spApi.status().on) pauses.push(spApi.call('PUT', '/me/player/pause').catch(() => {}));
+  if (spUsed.smtc && sp) pauses.push(spCmd('pause').catch(() => {}));
+  Promise.race([Promise.all(pauses), new Promise(r => setTimeout(r, 3000))]).then(() => { done(); app.quit(); });
+});
+app.whenReady().then(() => killPlayerBrowsers(false));
 
 // use the fast graphics card and keep WebGL on even on older drivers
 app.commandLine.appendSwitch('force_high_performance_gpu');
