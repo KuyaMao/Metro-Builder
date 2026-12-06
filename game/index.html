@@ -4574,7 +4574,9 @@ envUsers.push(paintMat,chromeMat,glassMat,glassOMat);for(const k of['res','glass
 const MATS_M={paint:new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.42,metalness:.3,clearcoat:.35,clearcoatRoughness:.2,envMap,envMapIntensity:.4}),glass:new THREE.MeshStandardMaterial({vertexColors:true,color:0x2a3138,roughness:.12,metalness:.6,envMap,envMapIntensity:.8})};
 const MATS={paint:paintMat,det:detMat,chrome:chromeMat,glass:glassMat,glassO:glassOMat,head:headMat,tail:tailMat};
 // people at true size: the figure is modelled ~0.13 units tall, a 1.7 m adult is 0.068
-const PEDK=.27;
+const PEDK=.53;
+// walking speed factor (kept separate from the figure's size): real walking pace, about 1.2-1.7 m/s
+const PEDW=.31;
 // CC0 car models (Cosmo, Rgsdev) split by material class; the procedural car is the fallback if the pack is missing
 function mcarP(k,fb){const M=window.MODELPACK&&MODELPACK[k];if(!M)return fb();const P=newP(),b=M.b,cx=(b[0]+b[3])/2,cz=(b[2]+b[5])/2,y0=b[1];
   const gry=c=>{const r=c>>16,g=(c>>8)&255,b=c&255;return Math.max(r,g,b)-Math.min(r,g,b)<24;},pm=Math.max(1,...M.g.filter(g=>g.k==='paint'&&gry(parseInt(g.c,16))).map(g=>{const c=parseInt(g.c,16);return Math.max(c>>16,(c>>8)&255,c&255);}));
@@ -5580,7 +5582,7 @@ for(let i=0;i<PEDMAX;i++){const kind=KINDS[i],L=lookFor(kind);
   // tourists: walkers with a bright backpack who only appear around landmarks, hotels and big stations
   if(kind==='walk'&&i>=136){L.tourist=true;L.kid=false;L.bag='backpack';L.bagCol=pick([0xff7043,0x26a69a,0xffca28,0x42a5f5]);}
   const o={i,kind,L,prev:null,a:null,b:null,p:0,pos:new THREE.Vector3(0,-60,0),yaw:0,phase:Math.random()*6,pause:0,mv:1,shown:false,lod:0,
-    sp:(kind==='walk'?rnd(.15,.21)*(L.old?.72:1)*(L.kid?.85:1):kind==='jog'?rnd(.42,.55):kind==='bike'?rnd(.6,.85):rnd(.55,.75))*(kind==='walk'||kind==='jog'?PEDK*1.15:.32),
+    sp:(kind==='walk'?rnd(.15,.21)*(L.old?.72:1)*(L.kid?.85:1):kind==='jog'?rnd(.42,.55):kind==='bike'?rnd(.6,.85):rnd(.55,.75))*(kind==='walk'||kind==='jog'?PEDW:.32),
     off:kind==='bike'||kind==='scoot'?.275:(Math.random()<.5?.405:-.405),lj:rnd(-1,1)};
   o.torso=L.female&&!L.kid?'torsoF':'torsoM';o.s={};
   for(const k of[o.torso,L.style,...L.acc])slot(o,k);if(L.style==='hPony')slot(o,'ponyTail');if(L.skirt)slot(o,'skirt');if(L.bag)slot(o,L.bag);if(L.dog)slot(o,'dog');
