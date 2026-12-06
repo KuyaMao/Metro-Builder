@@ -506,6 +506,8 @@ const BIKEW=.06;
 const rtOf=t=>RT[t.rt]||RT.s;
 // real-world speeds at 1x game speed: 1 tile = 25 m, so a car at a 30 km/h street limit covers about a third of a tile a second
 const VSPD=.32;
+// emergency vehicles on a call: k x limit + add (km/h); fire engines x fire; red-light crossing speed (km/h)
+const EMK={k:1.4,add:18,fire:.9,red:25};
 function roadGeo(t){const r=rtOf(t),hw=r===RT.h,bk=!hw&&t.bk?BIKEW:0;return{r,hw,bk,C:r.cw+bk,sw:hw?0:r.sw-bk,sws:hw?'n':(t.sw||'b')};}
 // no walking or cycling through a cloverleaf / parclo (its approach roads have no sidewalks)
 const nearBigIx=t=>[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>{for(const k of[0,1,2]){const q=T(t.x+a*k,t.z+b*k);if(q&&q.ix==='ichg'&&isKL(q.ixv))return true;}return false;});
@@ -3035,7 +3037,7 @@ const gateBlocked=(x,z)=>gateSpots().some(g=>{const dx=x-g.x,dz=z-g.z,out=dx*g.o
 const YARDG=new Map();
 // an idle service vehicle's parking stall at its station (stations draw the stalls, the vehicles stand in them while at home)
 function parkSpot(c,pkU,stOut){for(const g of YARDG.values()){if(!g.cap||g.v!==c.v.id||!g.stT||!g.stT.b)continue;const S=g.stT.b._stalls;if(!S||!S.length)continue;
-  const n=Math.min(S.length,g.cap-(stOut.get(g.st)||0)),u=pkU.get(g)||0;if(u>=n)continue;pkU.set(g,u+1);const p=g.W2(S[u][0],S[u][1]);return[p[0],p[1],g.r];}return null;}// station tile key -> the gate its vehicles drive through (set by the service gates)
+  const n=Math.min(S.length,(g.pk??g.cap)-(stOut.get(g.st)||0)),u=pkU.get(g)||0;if(u>=n)continue;pkU.set(g,u+1);const p=g.W2(S[u][0],S[u][1]);return[p[0],p[1],g.r];}return null;}// station tile key -> the gate its vehicles drive through (set by the service gates)
 const SGATE={clinic:[.22,.36],hospital:[.45,.42],policehq:[.3,.5],parktruck:[0,.5],nuclear:[.3,.36],battery:[-.18,.18],transformer:[-.26,.18],police:[.18,.3],funeral:[.27,.22],cemetery:[0,.24],landfill:[.62,.32],recycle:[.6,.34],maint:[.22,.4],post:[.24,.42],sorting:[0,.7],prison:[0,.2]};
 const LVX={hotel:1,gasplant:1,radiomast:1,telecom:1,cemetery:1,prison:1,college:1,fire:1,police:1,hospital:1,funeral:1,landfill:1,recycle:1,sewage:1,wwtp:1,maint:1,post:1,sorting:1,cablecar:1,tramdepot:1,welfare:1,shelter:1,firewatch:1,techuni:1,nuclear:1,battery:1,transformer:1,school:1,highschool:1,university:1,library:1,clinic:1,policehq:1,park:1,plaza:1,playground:1,park2:1,sports:1,bigpark:1,cityhall:1,church:1,museum:1,mall:1};// services whose levels add equipment and wings instead of storeys
 function servParts(b){
@@ -3158,9 +3160,10 @@ function servParts(b){
     case 'police':{const lv=Math.min(3,b.lv||1);D(RB(.98,.004,.98,0,0,0),0xc9c3b6);const ps=asphalt(.55,.28,.18,.3);W('res',.62,FLOOR*2,.42,-.08,0,-.18,0x8fa6c4);D(RB(.64,.012,.44,-.08,FLOOR*2,-.18),0x5a5f66);D(RB(.64,.02,.44,-.08,FLOOR*.95,-.18),0x1f3a5f);
       D(RB(.22,.012,.1,-.08,.11,.07),0x1f3a5f);for(const s of[-1,1])D(CY(.006,.006,.11,-.08+s*.09,0,.11,6),0xdddddd);D(RB(.08,.1,.006,-.08,0,.034),0x22313d);flag(-.42,.4,0x1565c0);
       // patrol cars in the lot: one more per level; level 2 adds the detention & K9 wing, level 3 the roof helipad, SWAT truck and a taller radio mast
-      b._stalls=ps.slice(0,Math.min(ps.length,lv+1));
+      // the K9 van (level 2+) has its own stall, the 4th; the patrol cars use the others
+      b._stalls=ps.slice(0,Math.min(ps.length,lv>=2?3:lv+1));
       if(lv>=2){W('res',.2,FLOOR*1.5,.38,.36,0,-.2,0x7d92b0);D(RB(.22,.012,.4,.36,FLOOR*1.5,-.2),0x5a5f66);for(let k=0;k<3;k++)D(RB(.004,.04,.05,.459,.06,-.33+k*.1),0x2b2f36);D(RB(.1,.1,.006,.36,0,.0),0x37474f);L(RB(.06,.012,.004,.36,.115,.004),0xffd23f);
-        pveh('c_van',.36,.2,0,0x1f3a5f,4.9);D(RB(.04,.025,.003,.36,.07,.31),0xf2f2f2);}
+        pveh('c_van',ps[3][0],ps[3][1],0,0x1f3a5f,4.9);}
       if(lv>=3){helipad(-.12,FLOOR*2+.012,-.18,.18);D(CY(.008,.014,.55,.4,FLOOR*1.5,-.32,6),0x9aa0a6);L(new THREE.SphereGeometry(.011,6,4).translate(.4,FLOOR*1.5+.56,-.32),0xff2a2a);D(new THREE.SphereGeometry(.035,10,6,0,6.3,0,1.2).rotateX(-.6).translate(.33,FLOOR*1.5+.04,-.12),0xeceff1);
         pveh('r_van',-.3,.27,Math.PI/2,0x263238,6)||pveh('c_van',-.3,.27,Math.PI/2,0x263238,5.2);}
       else{D(CY(.008,.012,.35,.15,FLOOR*2,-.28,6),0x9aa0a6);L(new THREE.SphereGeometry(.01,6,4).translate(.15,FLOOR*2+.36,-.28),0xff2a2a);}
@@ -3824,7 +3827,7 @@ function servParts(b){
       W('res',.45,FLOOR*3,.7,.55,0,-.45,0x8fa6c4);D(RB(.47,.016,.72,.55,FLOOR*3,-.45),0x5a5f66);
       D(CY(.2,.2,.012,-.3,h+.02,-.55,24),0x2d2f33);for(const[w,d,x]of[[.03,.16,-.36],[.03,.16,-.24],[.1,.03,-.3]])D(RB(w,.003,d,x,h+.033,-.55),0xf2f2f2);L(new THREE.TorusGeometry(.18,.004,4,24).rotateX(Math.PI/2).translate(-.3,h+.034,-.55),0xffd23f);
       D(CY(.008,.014,.5,.6,FLOOR*3,-.62,6),0x9aa0a6);L(new THREE.SphereGeometry(.011,6,4).translate(.6,FLOOR*3+.51,-.62),0xff2a2a);
-      L(RB(.5,.04,.006,-.3,h-.07,-.272),0x4fb3ff);b._stalls=[1,3,5,7,0,2,4,6].map(i=>ps[i]).filter(Boolean);
+      L(RB(.5,.04,.006,-.3,h-.07,-.272),0x4fb3ff);b._stalls=[1,3,5,7,0,2,4,6].filter(i=>!(LV>=2&&i===7)).map(i=>ps[i]).filter(Boolean);/* level 2+: stall 7 holds the parked van */
       D(RB(.08,.08,.07,-.03,0,.9),0xdedede);D(RB(.1,.01,.09,-.03,.08,.9),0x1f3a5f);GL(RB(.06,.03,.072,-.03,.04,.9),0x6f9bb8);flag(-.88,.1,0x1565c0);flag(-.88,.3,0xffffff);tree(.85,-.9,1);tree(-.9,-.92,1);fence(0x8a9097,.07);{if(LV>=2){pveh('c_van',ps[7][0],ps[7][1]-.02,0,0x263238,4.9);}
   if(LV>=3){D(new THREE.SphereGeometry(.05,10,6,0,6.3,0,1.2).rotateX(-.6).translate(.4,FLOOR*3+.05,-.3),0xeceff1);D(CY(.01,.016,.5,-.76,h,-.78,6),0x9aa0a6);L(new THREE.SphereGeometry(.012,6,4).translate(-.76,h+.51,-.78),0xff2a2a);}}break;}
     case 'watertreat':{D(RB(1.96,.004,1.96,0,0,0),0xa8a396);
@@ -4580,7 +4583,9 @@ const PEDW=.31;
 // CC0 car models (Cosmo, Rgsdev) split by material class; the procedural car is the fallback if the pack is missing
 function mcarP(k,fb){const M=window.MODELPACK&&MODELPACK[k];if(!M)return fb();const P=newP(),b=M.b,cx=(b[0]+b[3])/2,cz=(b[2]+b[5])/2,y0=b[1];
   const gry=c=>{const r=c>>16,g=(c>>8)&255,b=c&255;return Math.max(r,g,b)-Math.min(r,g,b)<24;},pm=Math.max(1,...M.g.filter(g=>g.k==='paint'&&gry(parseInt(g.c,16))).map(g=>{const c=parseInt(g.c,16);return Math.max(c>>16,(c>>8)&255,c&255);}));
-  for(const g of M.g){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3));softN(geo);geo.translate(-cx,-y0,-cz);geo.scale(MODEL_U,MODEL_U,MODEL_U);let col=parseInt(g.c,16);if(g.k==='paint'&&gry(col)){const f=255/pm,ch=x=>Math.min(255,Math.round(x*f));col=ch(col>>16)<<16|ch((col>>8)&255)<<8|ch(col&255);}(P[g.k]||P.det).push([geo,col]);}
+  for(const g of M.g){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3));softN(geo);geo.translate(-cx,-y0,-cz);geo.scale(MODEL_U,MODEL_U,MODEL_U);let col=parseInt(g.c,16);if(g.k==='paint'&&gry(col)){const f=255/pm,ch=x=>Math.min(255,Math.round(x*f));col=ch(col>>16)<<16|ch((col>>8)&255)<<8|ch(col&255);}let ym=1e9;for(let i=1;i<g.p.length;i+=3)ym=Math.min(ym,g.p[i]);
+    // a roof light's lenses are coloured plastic (lit by the flashing lamps), not lamps that glow all day like headlights
+    (P[g.k==='head'&&ym-y0>(b[4]-y0)*.85?'det':g.k]||P.det).push([geo,col]);}
   return P;}
 const mcarO=(k,fb)=>{const M=window.MODELPACK&&MODELPACK[k];if(!M)return fb;const b=M.b;return{L:(b[5]-b[2])*MODEL_U,lightY:(b[4]-b[1])*MODEL_U*.42,model:true};};
 const HASCARS=!!(window.MODELPACK&&MODELPACK.c_sedan),KV=kenMode!=='off'&&!!(window.MODELPACK&&MODELPACK.kv_van);// Kenney Car Kit joins the traffic unless Building models is Off (read at start-up)
@@ -5392,7 +5397,7 @@ function updateCars(dt){
   for(let k=0;k<CARS;k++){const c=cars[k];if(k>=active&&!c.thru&&!c.line&&!c.emerg)continue;if(!c.a||!c.b||!c.a.road)continue;const kk=key(c.a);(onTile.get(kk)||onTile.set(kk,[]).get(kk)).push(c);}
   // cyclists and scooter riders who share the carriageway (streets without a bike lane)
   const riders=new Map();for(const o of peds)if(o.shown&&o.a&&(o.kind==='bike'||o.kind==='scoot')&&!o.a.bk&&rtOf(o.a).lanes<2){const kk=key(o.a);(riders.get(kk)||riders.set(kk,[]).get(kk)).push(o);}carsOnTile=onTile;
-  const pkU=new Map(),stOut=new Map();for(const q of cars)if(q.emerg&&q.stK!=null)stOut.set(q.stK,(stOut.get(q.stK)||0)+1);
+  const pkU=new Map(),stOut=new Map(),sirC=cars.filter(q=>q.siren&&q.shown&&q.a&&(q.emerg==='go'||q.emerg==='back')),rwSet=new Set();for(const w of roadWorks)if(w.t>0&&w.t<w.life&&w.g.userData.tl)rwSet.add(key(w.g.userData.tl));for(const q of cars)if(q.emerg&&q.stK!=null&&!(q.v.id==='police'&&q.i<EMS_PATROL))stOut.set(q.stK,(stOut.get(q.stK)||0)+1);/* a patrol car on a call never left the lot */
   for(let k=0;k<CARS;k++){const c=cars[k];
     if(SVCV[c.v.id]&&!c.emerg&&!(c.v.id==='police'&&c.i<EMS_PATROL)){c.a=null;c.route=null;c.shown=false;const pk=parkSpot(c,pkU,stOut);
       if(pk){c.pos.set(pk[0],.012,pk[1]);c.yaw=pk[2];dummy.position.set(pk[0],.012,pk[1]);dummy.rotation.set(0,pk[2],0);dummy.scale.set(1,1,1);c.brake=false;setCar(c,k,false);/* parked: engine and lights off */if(beams.visible){beams.setMatrixAt(k,hideM);flares.setMatrixAt(k,hideM);rflares.setMatrixAt(k,hideM);}}else setCar(c,k,true);continue;}
@@ -5407,10 +5412,18 @@ function updateCars(dt){
     c.shown=true;if(c.cur==null)c.cur=c.sp*.6;
     // distance (in tile units along the path) to the nearest car ahead in the same lane
     let lead=9,leadL=0;const mlA=rtOf(c.a).lanes>1,mlB=rtOf(c.b).lanes>1,merge=mlA&&!mlB&&c.p>.4;
-    for(const o of onTile.get(key(c.a))||[]){if(o!==c&&o.b===c.b&&o.p>c.p&&o.emerg!=='work'&&(!mlA||o.lane===c.lane||merge)){const d=o.p-c.p;if(d<lead){lead=d;leadL=o.v.Lg||o.v.L;}}}
+    const sirOn=c.siren&&(c.emerg==='go'||c.emerg==='back');c._pass=Math.max(0,(c._pass||0)-dt);
+    for(const o of onTile.get(key(c.a))||[]){if(sirOn&&!mlA&&o.yld>0&&o.cur<c.cur){c._pass=.8;continue;}if(o!==c&&o.b===c.b&&o.p>c.p&&o.emerg!=='work'&&(!mlA||o.lane===c.lane||merge)){const d=o.p-c.p;if(d<lead){lead=d;leadL=o.v.Lg||o.v.L;}}}
     if(!mlA)for(const o of riders.get(key(c.a))||[]){if(o.b===c.b&&o.p>c.p){const d=o.p-c.p+.03;if(d<lead){lead=d;leadL=.07;}}}
     if(!mlB&&c.b!==c.a&&c.p>.5)for(const o of riders.get(key(c.b))||[]){if(o.prev===c.a&&o.p<.5){const d=1-c.p+o.p+.03;if(d<lead){lead=d;leadL=.07;}}}
-    if(c.b!==c.a)for(const o of onTile.get(key(c.b))||[]){if(o===c||o.b===c.a||o.emerg==='work')continue;if(o.prev!==c.a&&o.p>.55)continue;if(mlB&&o.lane!==c.lane)continue;const d=(1-c.p)+o.p;if(d<lead){lead=d;leadL=o.v.Lg||o.v.L;}}
+    if(c.b!==c.a)for(const o of onTile.get(key(c.b))||[]){if(o===c||o.b===c.a||o.emerg==='work')continue;if(sirOn&&!mlB&&o.yld>0&&o.cur<c.cur){c._pass=.8;continue;}if(o.prev!==c.a&&o.p>.55)continue;if(mlB&&o.lane!==c.lane)continue;const d=(1-c.p)+o.p;if(d<lead){lead=d;leadL=o.v.Lg||o.v.L;}}
+    // an emergency vehicle with its siren on coming up behind: slow down and move over to the kerb lane (single-lane roads:
+    // pull over to the kerb) so it can pass, as drivers must by law
+    c.yld=Math.max(0,(c.yld||0)-dt);if(sirC.length&&!c.emerg)for(const e of sirC){if(e===c||!e.a)continue;
+      if(!e.pos||!c.pos)continue;const hx=Math.sin(c.yaw),hz=Math.cos(c.yaw),dx=c.pos.x-e.pos.x,dz=c.pos.z-e.pos.z,ah=dx*hx+dz*hz,la=Math.abs(dx*hz-dz*hx);
+      // the siren is heard about 60 m back: an emergency vehicle behind, heading the same way, on the same carriageway
+      if(ah>0&&ah<2.4&&la<.3&&Math.sin(e.yaw)*hx+Math.cos(e.yaw)*hz>.8&&(e.a===c.a||e.b===c.a||e.a===c.prev||(e.route&&e.route.includes(c.a)))){c.yld=1.2;
+        if(mlA&&c.lane!==1){let free=true;for(const o of onTile.get(key(c.a))||[])if(o!==c&&o.b===c.b&&o.lane===1&&Math.abs(o.p-c.p)<.35){free=false;break;}if(free){c.lane=1;c.lct=3;}}break;}}
     // overtaking on multi-lane roads: move over when blocked and the other lane is clear
     c.lct=(c.lct||0)-dt;
     if(mlA&&c.lct<=0&&lead<.75&&c.p<.6){const ol=1-c.lane;let free=true;
@@ -5419,10 +5432,21 @@ function updateCars(dt){
       if(free){c.lane=ol;c.lct=3;lead=9;for(const o of onTile.get(key(c.a))||[]){if(o!==c&&o.b===c.b&&o.p>c.p&&o.lane===c.lane){const d=o.p-c.p;if(d<lead){lead=d;leadL=o.v.Lg||o.v.L;}}}}}
     if(tbuses.length&&c.pos)for(const q of tbuses){if(!(q.lz>.72)||q.px==null)continue;const dx=q.px-c.pos.x,dz=q.pz-c.pos.z;if(Math.abs(dx)>1.3||Math.abs(dz)>1.3)continue;const fx=Math.sin(c.yaw),fz=Math.cos(c.yaw),ah=dx*fx+dz*fz,la=Math.abs(dx*fz-dz*fx);if(ah>0&&ah<lead&&la<.13){lead=ah;leadL=BUSV?BUSV.L:.48;}}
     const gmin=(c.v.L+leadL)/2+.045,safe=gmin+.12+c.cur*.42;
-    let target=(c.a.ped?.3:c.a.rt==='s'&&!pol('nopark')?.92:1)*Math.min(c.sp*rtOf(c.a).sp,rtOf(c.a).kmh/90*1.08)*clamp((lead-gmin)/(safe-gmin),0,1)*((c.a.rc??100)<30?.8:1)*(1-.45*snowR[key(c.a)]);if(c._clA===c.a&&c._clS)target=Math.min(target,c.sp*c._clS);
+    let target=(c.a.ped?.3:c.a.rt==='s'&&!pol('nopark')?.92:1)*Math.min(c.sp*rtOf(c.a).sp,rtOf(c.a).kmh/90*1.08)*clamp((lead-gmin)/(safe-gmin),0,1)*((c.a.rc??100)<30?.8:1)*(1-.45*snowR[key(c.a)]);if(c._clA===c.a&&c._clS)target=Math.min(target,c.sp*c._clS);if(c.yld>0)target=Math.min(target,c.sp*(mlA?.55:.4));
     // traffic signal: ease to a stop at the line
     const pStop=.8-c.v.L/2;let sigStop=false;
-    if((c.emerg==='go'||c.emerg==='back')&&c.siren)target=c.sp*clamp(rtOf(c.a).sp*1.6,.75,1.9)*clamp((lead-gmin)/(safe-gmin),0,1);// sirens: a little faster, no stop at red lights
+    // lights and siren on: well above the posted limit (1.4 x the limit + 18 km/h: 60 km/h on a 30 street, 88 on an avenue,
+    // 102 on a boulevard, 140 on a highway; fire engines, being heavy, 10% less), no stop at red lights, but slowing to
+    // about 25 km/h to cross a junction against the red, as real drivers do. EMK is the emergency vehicle's own factor:
+    // ordinary traffic speeds are not touched
+    if((c.emerg==='go'||c.emerg==='back')&&c.siren){const kmh=Math.min(140,rtOf(c.a).kmh*EMK.k+EMK.add)*(c.v.id==='firetruck'?EMK.fire:1);
+      target=kmh/90*((c.a.rc??100)<30?.8:1)*(1-.45*snowR[key(c.a)])*clamp((lead-gmin)/(safe-gmin),0,1);
+      if(c.b!==c.a&&interSet.has(key(c.b))&&!interSet.has(key(c.a))&&lightState(c.b,c.b.x!==c.a.x)===2){const ds=pStop-c.p+.25;target=Math.min(target,Math.max(EMK.red/90,target*clamp(ds/.6,0,1)));}
+      // slow into junctions to check they are clear (about 40 km/h), and take a turn at about 30 km/h; ramp loops at their safe speed
+      if(c._clA===c.a&&c._clS)target=Math.min(target,c.sp*c._clS*1.3);
+      if(c.a.rt!=='h'){if(c.b!==c.a&&isJn(c.b))target=Math.min(target,Math.max(40/90,target*clamp((1.15-c.p)/.7,0,1)));
+        if(isJn(c.a)&&c.prev&&c.b&&c.prev!==c.a&&c.b!==c.a&&(c.b.x-c.a.x)!==(c.a.x-c.prev.x))target=Math.min(target,30/90+Math.max(0,c.p-.6)*1.5);}
+      if(c._pass>0)target=Math.min(target,45/90);/* passing a pulled-over car on a narrow street: carefully */}
     if(!(c.emerg==='go'&&c.siren)&&c.b!==c.a&&interSet.has(key(c.b))&&!interSet.has(key(c.a))&&c.p<=pStop+.002){const st=lightState(c.b,c.b.x!==c.a.x);
       if(st===2||(st===1&&c.p<pStop-.18)){const ds=pStop-c.p;target=Math.min(target,c.sp*clamp(ds/.3,0,1));sigStop=true;}}
     // ramp-terminal signals (diamond, parclo, SPUI): the crossing road and the exit ramps take turns
@@ -5436,6 +5460,8 @@ function updateCars(dt){
     if(c.b!==c.a&&c.b.rail&&!c.a.rail&&crossBusy.has(key(c.b))&&c.p<=pStop+.002){target=Math.min(target,c.sp*clamp((pStop-c.p)/.3,0,1));sigStop=true;}
     // people on a zebra crossing: stop before it
     let xStop=c._spX;if(xwBusy.size){const xs=.5-.09-c.v.L/2;if(xwBusy.has(key(c.a))&&c.p<=xs+.002)xStop=xs;else if(c.b!==c.a&&xwBusy.has(key(c.b))&&c.p>.2)xStop=1+xs;}
+    // a crew and roller finishing a new stretch of road: traffic waits at its edge until they are done (a few seconds)
+    if(rwSet.size&&c.b!==c.a&&rwSet.has(key(c.b))){const xs=.93-c.v.L/2;if(c.p<=xs+.002)xStop=xStop==null?xs:Math.min(xStop,xs);}
     // signs and markings: posted limits, school zones, humps, SLOW, stop and yield before junctions
     {const a=c.a,js=c.b&&c.b!==c.prev&&c.b!==a&&isJn(c.b)?jSg(a,c.b):null;if(a.sg||a.mk||js){if(a.sg&&a.sg!=='stop'&&a.sg!=='yield')target*=Math.min(1.3,tileLimit(a)/(rtOf(a).kmh||30));if(a.mk==='hump')target=Math.min(target,c.sp*.3);else if(a.mk==='slow')target*=.6;
       if(js&&c.sgK!==a&&!(c.emerg==='go'&&c.siren)){if(js==='yield'){if(c.p>.55)target=Math.min(target,c.sp*.35);const xs=.93-c.v.L/2;if(c.p<xs+.01&&c.p>xs-.25){let busy=0;for(const o of onTile.get(key(c.b))||[])if(o!==c&&o.a===c.b)busy++;if(busy>=(ixOf(c.b)==='round'?2:1)){xStop=xStop==null?xs:Math.min(xStop,xs);target=Math.min(target,c.sp*clamp((xs-c.p)/.3,0,1));}}}
@@ -5465,7 +5491,7 @@ function updateCars(dt){
     const ek=c.a.rt==='h'?exitAhead(c):-1;if(ek>=3&&ek<=7){lo=laneOff(c.a,1);if(ek===3){const u=clamp(c.p,0,1);lo+=(RL-lo)*.4*u*u*(3-2*u);}}
     if(c.pre&&c.pre.ex&&c.a.rt==='h'&&c.b&&c.b!==c.pre.J&&roadNeighbors(c.pre.J).includes(c.b)){const l1=laneOff(c.a,1),b0=ek===2?l1+(RL-l1)*.4:lo,u=clamp(c.p,0,1);lo=b0+(RL-b0)*u*u*(3-2*u);}
     else if(ek===2){const l1=laneOff(c.a,1),u=clamp(c.p,0,1);lo=l1+(RL-l1)*(.4+.6*u*u*(3-2*u));}
-    else if(ek===1)lo=RL;if(c.emerg==='work')lo=Math.max(lo,rtOf(c.a).cw-.05);if(c.v.id==='bus'&&c.a.bs&&c.b!==c.prev&&c.bsK!==c.a)lo=Math.max(lo,rtOf(c.a).cw-.055);if(c.offC==null)c.offC=lo;c.offC+=(lo-c.offC)*Math.min(1,c.cur*dt*(c.a.rt==='h'?(ek>=1&&ek<=3?2.4:1.1):3.2));/* lane changes happen while driving (spread over about a third of a tile of travel), never sideways on the spot */
+    else if(ek===1)lo=RL;if(c.emerg==='work')lo=Math.max(lo,rtOf(c.a).cw-.05);if(c.v.id==='bus'&&c.a.bs&&c.b!==c.prev&&c.bsK!==c.a)lo=Math.max(lo,rtOf(c.a).cw-.055);if(!mlA&&c.a.rt!=='h'){const sg=Math.sign(lo)||1;if(c.yld>0)lo+=sg*.05;else if(c._pass>0)lo-=sg*.07;}/* pulled over to the kerb / passing on the centre line */if(c.offC==null)c.offC=lo;c.offC+=(lo-c.offC)*Math.min(1,c.cur*dt*(c.a.rt==='h'?(ek>=1&&ek<=3?2.4:1.1):3.2));/* lane changes happen while driving (spread over about a third of a tile of travel), never sideways on the spot */
     if(c.a.road)TRAF[key(c.a)]+=dt*(c.cur<c.sp*.35?3:1);
     if(c._foA!==c.a){c._foA=c.a;c._fo=c.offC;}_pcar=c;const pp=pathAt(c.a,c.prev,c.b,c.p,c.a.ix==='ichg'||c.a.ix==='rbig'||c.a.ix==='slip'?c._fo:c.offC),y=surfY(c.a,pp.x,pp.z);_pcar=null;_ppH=null;
     // on a ramp or bridge approach the body rests on its wheels: the road height is read under the front and the rear axle
@@ -7838,9 +7864,10 @@ const Disaster=(()=>{
     const near=t=>{const S=new Set();for(const u of lot(t))for(const[dx,dz]of[[0,-1],[1,0],[0,1],[-1,0]]){const n=T(u.x+dx,u.z+dz);if(n&&n.road&&!n.water&&n.rt!=='h'&&roadNeighbors(n).length)S.add(n);}return[...S];};
     const dist=(a,x,z)=>Math.hypot(wx(a.x)-x,wx(a.z)-z);
     function stations(){stT=2;ST=[];syncGates();for(const t of G.tiles){const b=t.b;if(!b||b.uc||!b.kind||t.ref!=null)continue;for(const k in SV)if(SV[k].kinds.includes(b.kind))ST.push({t,svc:k,cap:SV[k].cap(b.kind,Math.min(3,b.lv||1)),out:0});}
-      for(const q of ST){const g=YARDG.get(key(q.t));if(g){g.cap=q.cap;g.v=SV[q.svc].v;g.stT=q.t;}}
+      // police: about half of each station's cars are out on patrol, the rest wait in the lot (pk = cars parked at home)
+      for(const q of ST){const g=YARDG.get(key(q.t));if(g){g.cap=q.cap;g.pk=q.svc==='police'?q.cap-Math.ceil(q.cap/2):q.cap;g.v=SV[q.svc].v;g.stT=q.t;}}
       for(const j of jobs){const s2=ST.find(q=>q.t===j.st.t);if(s2){s2.out++;j.st=s2;}}
-      EMS_PATROL=ST.filter(q=>q.svc==='police').reduce((a,q)=>a+q.cap,0);syncHelis();syncSpin();ZL=G.tiles.filter(t=>t.b&&t.b.zone&&t.ref==null&&!t.b.uc&&covAt(t,'garb'));PL=G.tiles.filter(t=>t.b&&t.b.zone&&t.b.zone!=='I'&&t.ref==null&&!t.b.uc&&covAt(t,'post'));RL2=G.tiles.filter(t=>t.road&&!t.water&&!t.cv&&t.rt!=='h'&&covAt(t,'roadm'));SL=ST.some(q=>q.svc==='shel')?G.tiles.filter(t=>t.b&&t.b.zone==='R'&&t.ref==null&&!t.b.uc&&covAt(t,'shelter')):[];}
+      EMS_PATROL=ST.filter(q=>q.svc==='police').reduce((a,q)=>a+Math.ceil(q.cap/2),0);syncHelis();syncSpin();ZL=G.tiles.filter(t=>t.b&&t.b.zone&&t.ref==null&&!t.b.uc&&covAt(t,'garb'));PL=G.tiles.filter(t=>t.b&&t.b.zone&&t.b.zone!=='I'&&t.ref==null&&!t.b.uc&&covAt(t,'post'));RL2=G.tiles.filter(t=>t.road&&!t.water&&!t.cv&&t.rt!=='h'&&covAt(t,'roadm'));SL=ST.some(q=>q.svc==='shel')?G.tiles.filter(t=>t.b&&t.b.zone==='R'&&t.ref==null&&!t.b.uc&&covAt(t,'shelter')):[];}
     let ZL=[],PL=[],RL2=[],SL=[];
     // ---- crew figures ----
     const gBody=new THREE.CylinderGeometry(.0105,.0095,.036,7).translate(0,.05,0),gLegs=new THREE.CylinderGeometry(.0075,.0068,.034,7).translate(0,.017,0),gHead=new THREE.SphereGeometry(.0085,8,6).translate(0,.075,0),
@@ -7866,11 +7893,14 @@ const Disaster=(()=>{
     const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.25,'rgba(255,255,255,.6)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c);})();
     const GM={};const glowM=col=>GM[col]||(GM[col]=new THREE.SpriteMaterial({map:glowTex,color:col,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
     const mkGlow=(col,sc=.16)=>{const sp=new THREE.Sprite(glowM(col));sp.scale.setScalar(sc);sp.visible=false;scene.add(sp);return sp;};
-    const glows=new Map();
+    const glows=new Map(),LBAR={police:[0,.97,.013],ambulance:[.19,.98,.016],firetruck:[.33,.81,.02]};
     function lights(now){for(const c of cars){const on=c.emerg&&c.siren&&c.shown&&c.pos&&c.a;let g=glows.get(c);if(!on){if(g){g[0].visible=g[1].visible=false;}continue;}
       if(!g){const a=c.v.id==='ambulance'?0xff2020:c.v.id==='police'?0x2a5cff:0xff2020,b2=c.v.id==='firetruck'?0xff2020:c.v.id==='ambulance'?0xffffff:0xff2020;g=[mkGlow(a),mkGlow(c.v.id==='police'?0xff2020:b2===0xffffff?0x2a5cff:0x2a5cff)];glows.set(c,g);}
-      const fl=Math.floor(now*7+c.i*.37)%2===0,fx=Math.sin(c.yaw),fz=Math.cos(c.yaw),rx=fz,rz=-fx,hy=c.v.ly/.42*.95+.01,lz=c.v.L*.3;
-      g[0].position.set(c.pos.x+fx*lz+rx*.03,c.pos.y+hy,c.pos.z+fz*lz+rz*.03);g[1].position.set(c.pos.x+fx*lz-rx*.03,c.pos.y+hy,c.pos.z+fz*lz-rz*.03);g[0].visible=fl;g[1].visible=!fl;}}
+      // where the light bar sits on each model (fraction of length forward of centre, fraction of height, half-spacing of the two
+      // lamps in tiles) and a real flash pattern: one side fires three quick bursts, then the other side, about 1.6 cycles a second
+      const LB=LBAR[c.v.id]||LBAR.police,ph=(now*1.6+c.i*.37)%1,side=ph<.5?0:1,q=(ph%.5)/.5,burst=q<.7&&(q*10%(7/3))<1.25,fx=Math.sin(c.yaw),fz=Math.cos(c.yaw),rx=fz,rz=-fx,hy=c.v.ly/.42*LB[1]+.004,lz=c.v.L*LB[0],hx=LB[2];
+      const sc=.06+.08*lightsLvl;g[0].scale.setScalar(sc);g[1].scale.setScalar(sc);
+      g[0].position.set(c.pos.x+fx*lz+rx*hx,c.pos.y+hy,c.pos.z+fz*lz+rz*hx);g[1].position.set(c.pos.x+fx*lz-rx*hx,c.pos.y+hy,c.pos.z+fz*lz-rz*hx);g[0].visible=burst&&side===0;g[1].visible=burst&&side===1;}}
     // ---- dispatch ----
     function dispatch(svc,t,o={}){if(!t||!(t.b||t.road)||!HASCARS)return null;const V=SV[svc].v,free=cars.filter(c=>c.v.id===V&&!c.emerg&&!c.job);if(!free.length)return null;
       const[cx,cz]=t.road?[wx(t.x),wx(t.z)]:center(t),used=new Set(jobs.map(j=>j.dest)),Dn=(t.road?[t]:near(t)).sort((a,b)=>(used.has(a)-used.has(b))||(dist(a,cx,cz)-dist(b,cx,cz)));if(!Dn.length)return null;
@@ -7879,7 +7909,7 @@ const Disaster=(()=>{
         // a patrol car already on the street answers police calls from where it is
         let c=null,rt=null,dd=null;if(svc==='police'){const pc=free.filter(q=>q.shown&&q.a&&q.a.road&&q.pos).sort((a,b)=>Math.hypot(a.pos.x-cx,a.pos.z-cz)-Math.hypot(b.pos.x-cx,b.pos.z-cz))[0];
           if(pc)for(const d of Dn){rt=route(pc.a,d,30000);if(rt){c=pc;dd=d;break;}}}
-        if(!c){c=free.find(q=>!q.shown)||free[0];for(const s0 of from){for(const d of Dn){rt=route(s0,d,30000);if(rt){dd=d;break;}}if(rt){c._hv=false;c.a=s0;c.prev=s0;c.p=.5;c.cur=0;c.offC=null;c._cnJ=null;c.x2J=null;c.x2=null;c.lane=0;c.everShown=true;c.yd=YARDG.has(key(st.t))?{ph:'out',t:0,g:YARDG.get(key(st.t)),slot:Math.max(0,st.cap-st.out-1)}:null;break;}}}
+        if(!c){c=free.find(q=>!q.shown&&!(q.v.id==='police'&&q.i<EMS_PATROL))||free.find(q=>!q.shown)||free[0];for(const s0 of from){for(const d of Dn){rt=route(s0,d,30000);if(rt){dd=d;break;}}if(rt){c._hv=false;c.a=s0;c.prev=s0;c.p=.5;c.cur=0;c.offC=null;c._cnJ=null;c.x2J=null;c.x2=null;c.lane=0;c.everShown=true;c.yd=YARDG.has(key(st.t))?{ph:'out',t:0,g:YARDG.get(key(st.t)),slot:Math.max(0,st.cap-st.out-1)}:null;break;}}}
         if(!rt)continue;
         c.route=rt.length>1?rt:null;c.ri=0;c.b=rt.length>1?rt[1]:(roadNeighbors(c.a)[0]||c.a);c.done=false;c.emerg='go';c.emDest=dd;c.home=from[0];c.siren=!!SV[svc].siren;
         const j={svc,c,st,t,dest:dd,arr:false,at:0,dur:o.dur||14,fire:o.fire||null,role:o.role||'call',crew:null,fx:null};c.job=j;c.stK=key(st.t);st.out++;jobs.push(j);sirT=0;return j;}
@@ -8047,7 +8077,18 @@ const Disaster=(()=>{
       for(const j of jobs.slice()){const c=j.c;if(c.job!==j||(!c.emerg)){finish(j);continue;}if(c.emerg==='work'){j.arr=true;j.at+=dt;work(j,dt,now);}
         if(j.fire?fires.indexOf(j.fire)<0:(j.arr&&j.at>j.dur))finish(j);}
       lights(now);heliUpdate(dt,rdt,now);gateAnim(rdt);
-      sirT-=dt;if(sirT<=0){const c=cars.find(q=>q.emerg&&q.siren&&q.shown&&q.a&&(q.emerg==='go'||q.emerg==='back')&&tileSeen(q.a));if(c&&cam.dist<26){Snd.play(c.v.id==='police'?'yelp':'siren');sirT=.86;}else sirT=.3;}}
+      sirenSound(dt);}
+    // the sirens heard from the camera: distance (in metres) from the camera to each vehicle sets loudness and muffling, the
+    // vehicle's speed towards the camera the Doppler shift; police and ambulances switch from wail to yelp near junctions
+    const _cp=new THREE.Vector3();
+    function sirenSound(dt){if(!dt){Snd.sirens([]);return;}camera.getWorldPosition(_cp);const L=[];
+      for(const c of cars){if(!(c.emerg==='go'||c.emerg==='back')||!c.siren||!c.shown||!c.a||!c.pos)continue;
+        const dx=_cp.x-c.pos.x,dy=_cp.y-c.pos.y,dz=_cp.z-c.pos.z,dm=Math.hypot(dx,dy,dz)*25;if(dm>1500)continue;
+        const gain=.1*Math.min(1,80/dm),vr=c.cur*25*(Math.sin(c.yaw)*dx+Math.cos(c.yaw)*dz)/(dm/25),dop=clamp(343/(343-clamp(vr,-60,60)),.85,1.18);
+        const nearJn=c.b&&c.b!==c.a&&isJn(c.b)&&c.p>.2||isJn(c.a);
+        L.push({id:c.i+':'+c.v.id,mode:c.v.id==='firetruck'?'mech':nearJn?'yelp':'wail',gain,dop,muf:clamp(9000*Math.min(1,150/dm),900,9000)});
+        if(c.v.id==='firetruck'&&c.b&&c.b!==c.a&&isJn(c.b)&&c.p>.35&&c._ahK!==c.b){c._ahK=c.b;Snd.airhorn(.14*Math.min(1,80/dm));}}
+      L.sort((a,b)=>b.gain-a.gain);Snd.sirens(L.slice(0,2));}
     return{call,ended,update:(dt,now)=>update(dt,now,1/60),upd:update,get jobs(){return jobs},get helis(){return helis},get gates(){return gates},get ST(){return ST},dispatch,heliCall,stations};})();
   function ignite(t){if(!t||!t.b||fires.some(f=>f.t===t)||t.b.kind==='fire')return;const[cx,cz,S]=center(t),h=hgt(t.b),g=new THREE.Group();g.position.set(cx,0,cz);
     const fl=[],rf=Math.min(.42,S*.42);for(let i=0;i<12;i++){const m=new THREE.Mesh(coneG,i%2?flameMat2:flameMat);if(i<6)m.position.set((Math.random()-.5)*S*.5,h,(Math.random()-.5)*S*.5);else{const side=i%4,a=(Math.random()-.5)*S*.6,y=h*(.15+Math.random()*.8);m.position.set(side===0?rf:side===1?-rf:a,y,side===2?rf:side===3?-rf:a);}g.add(m);fl.push(m);}
@@ -8130,9 +8171,27 @@ const Snd=(()=>{
     milestone:()=>{[523,659,784,1047].forEach((f,i)=>tone(f,'triangle',.35,.12,null,i*.11));},
     chime:()=>{tone(784,'sine',.25,.09);tone(1175,'sine',.35,.06,null,.08);},
     horn:()=>{tone(392,'square',.18,.025);tone(494,'square',.18,.02);},
-    siren:()=>{tone(640,'sawtooth',.42,.016,null,0,960);tone(960,'sawtooth',.42,.016,null,.43,640);},
-    yelp:()=>{for(let i=0;i<4;i++)tone(700,'square',.2,.011,null,i*.21,1300);},
   };
+  /* emergency sirens: a continuous voice per vehicle (the two loudest at a time), like a real electronic siren: a square-wave
+     tone through a horn-shaped band-pass and a soft clipper, its pitch swept by a slow oscillator. Patterns: WAIL (a slow rise and
+     fall over about 4.5 s) on open road, YELP (about 3.3 sweeps a second) approaching junctions, and the fire engine's lower,
+     slower MECHANICAL wail. Loudness falls with distance (inverse distance), far sirens lose their highs (air absorption), and
+     the pitch carries the Doppler shift of the vehicle's own speed (higher coming towards you, lower going away). */
+  const SIRT={wail:{c:1080,d:430,r:.22,w:'square'},yelp:{c:1080,d:430,r:3.3,w:'square'},mech:{c:720,d:330,r:.16,w:'sawtooth'}},SIRV=new Map();let sirCurve=null;
+  function sirVoice(){const o=ctx.createOscillator(),l=ctx.createOscillator(),lg=ctx.createGain(),bp=ctx.createBiquadFilter(),ws=ctx.createWaveShaper(),lp=ctx.createBiquadFilter(),g=ctx.createGain();
+    if(!sirCurve){sirCurve=new Float32Array(257);for(let i=0;i<257;i++)sirCurve[i]=Math.tanh(2.4*(i/128-1));}
+    l.type='triangle';l.connect(lg);lg.connect(o.frequency);bp.type='bandpass';bp.frequency.value=1250;bp.Q.value=.6;ws.curve=sirCurve;lp.type='lowpass';lp.frequency.value=7000;g.gain.value=0;
+    o.connect(bp);bp.connect(ws);ws.connect(lp);lp.connect(g);g.connect(sfx);o.start();l.start();return{o,l,lg,lp,g,mode:null,seen:0};}
+  // list: [{id, mode, gain, dop (Doppler factor), muf (low-pass Hz)}] for this frame; voices not in the list fade out
+  function sirens(list){if(!started||!ctx||ctx.state!=='running')return;const t=ctx.currentTime;
+    for(const s of list){let v=SIRV.get(s.id);if(!v){if(SIRV.size>=2)continue;v=sirVoice();SIRV.set(s.id,v);v.l.frequency.value=SIRT[s.mode].r;}
+      const T=SIRT[s.mode];if(v.mode!==s.mode){v.mode=s.mode;v.o.type=T.w;v.l.frequency.setTargetAtTime(T.r,t,.04);}
+      v.o.frequency.setTargetAtTime(T.c*s.dop,t,.03);v.lg.gain.setTargetAtTime(T.d*s.dop,t,.03);v.g.gain.setTargetAtTime(s.gain,t,v.seen?.08:.4);v.lp.frequency.setTargetAtTime(s.muf,t,.1);v.seen=t;v.on=true;}
+    for(const[id,v]of SIRV){if(list.some(s=>s.id===id))continue;if(v.on){v.on=false;v.off=t;v.g.gain.setTargetAtTime(0,t,.15);}else if(t-v.off>1.2){try{v.o.stop();v.l.stop();}catch(e){}v.g.disconnect();SIRV.delete(id);}}}
+  // fire-engine air horn: two deep reed tones, blown at junctions
+  function airhorn(v){if(!started||!ctx||ctx.state!=='running'||v<.005)return;const t=ctx.currentTime,lp=ctx.createBiquadFilter(),g=ctx.createGain();lp.type='lowpass';lp.frequency.value=1600;lp.connect(g);g.connect(sfx);
+    for(const f of[233,277]){const o=ctx.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(f*.94,t);o.frequency.linearRampToValueAtTime(f,t+.12);o.connect(lp);o.start(t);o.stop(t+.95);}
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.06);g.gain.setValueAtTime(v,t+.7);g.gain.linearRampToValueAtTime(0,t+.9);}
   const AP=()=>window.AUDIOPACK||null,buf={};let apReady=false;
   // short effects are decoded once into buffers; music and ambience stream from media elements (a few MB of memory instead of hundreds)
   function loadPack(){if(apReady||!AP()||!ctx)return;apReady=true;
@@ -8169,7 +8228,7 @@ const Snd=(()=>{
           musA.src=src;musA.play().catch(()=>{musWait=5;});musWait=1e9;}else musWait=30;}}
       return;}
     musicT-=dt;if(musicT<=0){musicT=8.5;pad();}}
-  return{unlock,play,at,update,vol,apply,save,track:()=>musLast};
+  return{unlock,play,at,update,vol,apply,save,sirens,airhorn,track:()=>musLast};
 })();
 addEventListener('pointerdown',()=>Snd.unlock(),{capture:true});
 document.addEventListener('click',e=>{if(e.target.closest('button'))Snd.play('click');},true);
@@ -8721,6 +8780,9 @@ const gradeShader={uniforms:{tDiffuse:{value:null},res:{value:new THREE.Vector2(
 function postInit(){if(composer)return;const w=innerWidth,h=innerHeight;
   {const pr=renderer.getPixelRatio(),rt=new THREE.WebGLRenderTarget(w*pr,h*pr,{type:THREE.HalfFloatType,samples:renderer.capabilities.isWebGL2?4:0});composer=new THREE.EffectComposer(renderer,rt);}composer.addPass(new THREE.RenderPass(scene,camera));
   gtaoP=new THREE.GTAOPass(scene,camera,w,h);gtaoP.blendIntensity=.9;composer.addPass(gtaoP);
+  // the AO pre-pass draws every visible object as a solid surface; glows, beams and other see-through effects that write no
+  // depth (light-bar flashes, headlight cones, spray) would show up there as solid squares and darken what is behind them
+  gtaoP.overrideVisibility=function(){const C=this._visibilityCache;this.scene.traverse(n=>{C.set(n,n.visible);const m=n.material;if(n.isPoints||n.isLine||n.isSprite||(m&&!Array.isArray(m)&&m.transparent&&m.depthWrite===false))n.visible=false;});};
   bloomP=new THREE.UnrealBloomPass(new THREE.Vector2(w,h),.2,.45,.92);composer.addPass(bloomP);
   composer.addPass(new THREE.OutputPass());
   gradeP=new THREE.ShaderPass(gradeShader);composer.addPass(gradeP);
