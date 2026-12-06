@@ -4619,13 +4619,22 @@ const TRAF=new Float32Array(N*N);let TRAFt=1,NFt=.5;
 const cars=[],TB_MAX=16,LOTCX=24,SVCV={evac:1,firetruck:1,ambulance:1,police:1,hearse:1,garbage:1,maint:1,mail:1,pvan:1};let EMS_PATROL=0;
 // realistic proportions: motorbikes ≈ 2 m, cars 4–5.3 m, jeepneys 7 m, trucks 8.5 m, buses 12 m (all a little wider-than-life for readability)
 const VSCALE={sedan:[.87,1],taxi:[.87,1],hatch:[.87,.97],coupe:[.86,.98],suv:[.86,.95],MPV:[.87,.9],pickup:[.86,.97],jeepney:[.9,1],bus:[.9,1],truck:[.9,1],motorcycle:[.64,.64],tricycle:[.72,.72]};
+// real-world width (with mirrors) and height in metres for models that come out too wide or too tall at their true length
+const VREALWH={pickup:[2.2,1.9],maint:[2.2,2.0],kpickup:[2.2,1.9],ambulance:[2.5,2.9],firetruck:[2.7,3.5],garbage:[2.7,3.7],kgarbage:[2.7,3.7],coach:[2.8,3.8],evac:[2.8,3.4],bus:[2.8,3.3],truck:[2.7,3.9],semi:[2.7,4.0],kdelivery:[2.6,3.4],kdelflat:[2.6,3.2]};
 // real-world lengths in metres (1 unit = 25 m): every vehicle is scaled to its true size
 const VREAL={pvan:5.2,maint:5.3,mail:4.9,garbage:8.5,hearse:5.6,kvan:4.9,ksports:4.6,khatch:4.3,ksuv:4.9,kpickup:5.3,kdelivery:6.5,kdelflat:6.5,kgarbage:8.5,pickup:5.3,MPV:4.9,coupe:4.7,sedan:4.8,hatch:4.0,suv:4.8,semi:6.2,coach:12.5,evac:12,taxi:4.8,jeep:4.3,police:4.9,ambulance:6.0,firetruck:9.5,jeepney:7.2,bus:12,truck:9,motorcycle:2.0,tricycle:2.7};
 // the city's own traffic keeps its old pool size; the expressway's through traffic gets extra cars and lorries of the kinds
 // that use it, so the expressway is busy whatever the city's size
 const CITY_CARS=VTYPES.reduce((s,v)=>s+v.n,0);
 for(const v of VTYPES)if(['pickup','MPV','coupe','sedan','hatch','suv','taxi','jeep','truck','semi','kvan','ksports','khatch','ksuv','kpickup','kdelivery','kdelflat'].includes(v.id))v.n=Math.round(v.n*(v.id==='semi'||v.id==='truck'?2.6:1.8));
-for(const v of VTYPES){let[ssx,ssl]=v.o.model?(v.id==='bus'?[.7,1]:[.92,1]):VSCALE[v.id]||[1,1];if(VREAL[v.id]){const f=VREAL[v.id]/25/(v.o.L*ssl);ssx*=f;ssl*=f;}scaleP(v.P,ssx,ssl,ssl);v.L=v.o.L*ssl;v.ly=v.o.lightY*ssl;v.fxs=(v.o.fx||(v.id==='bus'||v.id==='truck'||v.id==='semi'?1.2:1))*ssx;v.meshes=[];
+for(const v of VTYPES){let[ssx,ssl]=v.o.model?(v.id==='bus'?[.7,1]:[.92,1]):VSCALE[v.id]||[1,1];if(VREAL[v.id]){const f=VREAL[v.id]/25/(v.o.L*ssl);ssx*=f;ssl*=f;}scaleP(v.P,ssx,ssl,ssl);
+  // true width and height too (some models are wider or taller than the real vehicle once scaled to its length); only ever narrows or lowers
+  let fy=1;{const W=VREALWH[v.id];if(W){const bb=new THREE.Box3();for(const k in v.P)for(const e of v.P[k]){e[0].computeBoundingBox();bb.union(e[0].boundingBox);}const sz=new THREE.Vector3();bb.getSize(sz);
+    const fx=Math.min(1,W[0]/25/sz.x),H0=bb.max.y,H1=Math.min(H0,W[1]/25),yw=Math.min(H0*.45,1.1/25);fy=H1/H0;
+    // width: plain scale; height: only the body above the wheel tops is lowered, so wheels stay round
+    const lowY=g=>{const P2=g.attributes.position;for(let i=0;i<P2.count;i++){const y=P2.getY(i);if(y>yw)P2.setY(i,yw+(y-yw)*(H1-yw)/(H0-yw));}P2.needsUpdate=true;g.computeVertexNormals();};
+    if(fx<.995||H1<H0-.001){for(const P of v.trl?[v.P,v.trl]:[v.P])for(const k in P)for(const e of P[k]){e[0].scale(fx,1,1);if(H1<H0-.001)lowY(e[0]);}ssx*=fx;}}}
+  v.L=v.o.L*ssl;v.ly=v.o.lightY*ssl*fy;v.fxs=(v.o.fx||(v.id==='bus'||v.id==='truck'||v.id==='semi'?1.2:1))*ssx;v.meshes=[];
   if(v.trl){v.tmeshes=[];v.tLa=SEMI_AX;v.Lg=v.o.L*ssl+2*(.06+.544-SEMI_KP);for(const k in MATS){if(!v.trl[k].length)continue;const m=new THREE.InstancedMesh(mergeG(v.trl[k]),MATS[k],v.n);m.castShadow=(k==='paint'||k==='det');m.frustumCulled=false;m.count=0;scene.add(m);v.tmeshes.push(m);v['t'+k]=m;}}
   for(const k in MATS){if(!v.P[k].length)continue;const m=new THREE.InstancedMesh(mergeG(v.P[k]),v.o.model&&MATS_M[k]?MATS_M[k]:MATS[k],v.n+(v.id==='bus'?TB_MAX:0)+(v.id==='sedan'||v.id==='hatch'?LOTCX:0));m.castShadow=(k==='paint'||k==='det');m.frustumCulled=false;scene.add(m);v.meshes.push(m);v[k]=m;}
   for(let i=0;i<v.n;i++){v.paint.setColorAt(i,new THREE.Color(v.cols[i%v.cols.length]));if(v.tail)v.tail.setColorAt(i,new THREE.Color(1,1,1));
