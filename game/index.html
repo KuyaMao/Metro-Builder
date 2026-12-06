@@ -6593,34 +6593,31 @@ rgDash.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(2700),3
 const rgLblBox=document.createElement('div');rgLblBox.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:5';document.body.appendChild(rgLblBox);let rgL=[];
 const _rgc=new THREE.Color();
 function roadGuide(list,hover,bad){rgDash.count=0;rgRing.count=0;rgLblBox.innerHTML='';rgL=[];if(!list||!G)return;
-  /* CS-style line guides: thin guide lines run straight out from the ends of nearby roads (and along the line of nearby roads);
-     the ones the cursor (or the road being drawn) lies on light up bright, the rest stay faint; while dragging, the road's own
-     line continues past its end and a right-angle line crosses it there */
-  const y0=t=>.05+hillAt(wx(t.x),wx(t.z)),inL=new Set(list.map(key)),a=list[0],b=list[list.length-1],F=hover?a:b;
-  const zk=Math.max(1,cam.dist/5);/* lines and rings stay a few pixels wide however far the camera is */
-  const seg=(x0,z0,x1,z1,y,w,col)=>{if(rgDash.count>=900)return;w*=zk;const l=Math.hypot(x1-x0,z1-z0);if(l<.05)return;dummy.position.set((x0+x1)/2,y,(z0+z1)/2);dummy.rotation.set(0,Math.atan2(x1-x0,z1-z0),0);dummy.scale.set(w,1,l);dummy.updateMatrix();rgDash.setMatrixAt(rgDash.count,dummy.matrix);rgDash.setColorAt(rgDash.count,_rgc.set(col));rgDash.count++;};
-  const ring=(t,col)=>{if(rgRing.count>=12)return;dummy.position.set(wx(t.x),y0(t),wx(t.z));dummy.rotation.set(0,0,0);dummy.scale.setScalar(Math.min(2.2,Math.sqrt(zk)));dummy.updateMatrix();rgRing.setMatrixAt(rgRing.count,dummy.matrix);rgRing.setColorAt(rgRing.count,_rgc.set(col));rgRing.count++;};
-  const label=(t,txt,col)=>{const el=document.createElement('div');el.textContent=txt;el.style.cssText=`position:absolute;transform:translate(-50%,-130%);font:600 11px/1 Nunito,system-ui,sans-serif;color:#fff;background:rgba(15,42,48,.82);padding:3px 6px;border-radius:6px;white-space:nowrap;border-bottom:2px solid ${col}`;rgLblBox.appendChild(el);rgL.push({el,v:new THREE.Vector3(wx(t.x),y0(t)+.05,wx(t.z))});};
-  const joins=t=>[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dz])=>{const n=T(t.x+dx,t.z+dz);return n&&n.road&&!inL.has(key(n));})||(t.road&&!t.water);
-  const yy=y0(F),FAINT=0x9fd8ff,BRIGHT=0x4fe0ff,lit=(sx,sz,dx,dz)=>{const px=F.x-sx,pz=F.z-sz;return (dx?pz===0&&Math.sign(px)===dx:px===0&&Math.sign(pz)===dz);};
-  // 1) guide lines out of every dead end within 18 tiles, straight on for up to 22 tiles (until land that can't take a road)
-  let nG=0;for(let dz=-18;dz<=18&&nG<14;dz++)for(let dx=-18;dx<=18&&nG<14;dx++){const r=T(F.x+dx,F.z+dz);if(!r||!r.road||r.water||r.rt==='h'||inL.has(key(r)))continue;const nb=roadNeighbors(r);if(nb.length!==1)continue;
-    const ux=r.x-nb[0].x,uz=r.z-nb[0].z;if(Math.abs(ux)+Math.abs(uz)!==1)continue;let k=1;for(;k<=22;k++){const q=T(r.x+ux*k,r.z+uz*k);if(!q||q.water||q.b||q.ref!=null||(q.road&&!inL.has(key(q))))break;}
-    if(k<2)continue;nG++;const on=lit(r.x,r.z,ux,uz)&&Math.abs(F.x-r.x)+Math.abs(F.z-r.z)<k;seg(wx(r.x)+ux*.5,wx(r.z)+uz*.5,wx(r.x)+ux*(k-.5),wx(r.z)+uz*(k-.5),y0(r)+.002,on?.05:.03,on?BRIGHT:FAINT);if(on)ring(r,BRIGHT);}
-  // 2) from the cursor (or the drawn road's ends) straight along both axes to the first road in line: where the new road would meet it
-  for(const P of hover||a===b?[F]:[a,b])for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){let hit=null,k=1;for(;k<=24;k++){const q=T(P.x+dx*k,P.z+dz*k);if(!q)break;if(inL.has(key(q)))break;if(q.road&&!q.water){hit=q;break;}}
-    if(!hit||k<2)continue;seg(wx(P.x)+dx*.4,wx(P.z)+dz*.4,wx(hit.x)-dx*.5,wx(hit.z)-dz*.5,y0(P)+.003,.045,0xffd23f);ring(hit,0xffd23f);}
-  // ends: green where the new road joins an existing one, light blue where it ends in open land
-  for(const t of a===b?[a]:[a,b])ring(t,bad?0xff6b6b:joins(t)?0x3ddc84:0x7fd3ff);
-  const upd=()=>{rgDash.instanceMatrix.needsUpdate=true;rgDash.instanceColor.needsUpdate=true;rgRing.instanceMatrix.needsUpdate=true;rgRing.instanceColor.needsUpdate=true;};
+  /* road line guides as in Cities: Skylines: thin white dashed lines that appear only when the cursor (or the road being drawn)
+     lines up with something: the straight extension of a nearby road end, or a straight run to the road it would meet. While
+     dragging, the length shows at the middle of the road and the angle where it joins an existing road (90° or 180°).
+     Nothing else is drawn: no rings, no lines that stay on screen when nothing lines up */
+  const y0=t=>.05+hillAt(wx(t.x),wx(t.z)),inL=new Set(list.map(key)),a=list[0],b=list[list.length-1],zk=Math.max(1,cam.dist/6);
+  const dashed=(x0,z0,x1,z1,y)=>{const l=Math.hypot(x1-x0,z1-z0);if(l<.1)return;const ux=(x1-x0)/l,uz=(z1-z0)/l,D=.22*zk,Gp=.16*zk;for(let s=0;s<l&&rgDash.count<900;s+=D+Gp){const e=Math.min(l,s+D),m=(s+e)/2;dummy.position.set(x0+ux*m,y,z0+uz*m);dummy.rotation.set(0,Math.atan2(ux,uz),0);dummy.scale.set(.022*zk,1,e-s);dummy.updateMatrix();rgDash.setMatrixAt(rgDash.count,dummy.matrix);rgDash.setColorAt(rgDash.count,_rgc.set(0xffffff));rgDash.count++;}};
+  const label=(x,z,y,txt)=>{const el=document.createElement('div');el.textContent=txt;el.style.cssText='position:absolute;transform:translate(-50%,-50%);font:700 12px/1 Nunito,system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 2px #000;white-space:nowrap';rgLblBox.appendChild(el);rgL.push({el,v:new THREE.Vector3(x,y,z)});};
+  const ends=hover||a===b?[a]:[a,b];
+  for(const P of ends){const yy=y0(P);
+    // straight on to the first road in line (where the new road would meet it)
+    for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){let k=1,hit=null;for(;k<=24;k++){const q=T(P.x+dx*k,P.z+dz*k);if(!q||inL.has(key(q)))break;if(q.road&&!q.water){hit=q;break;}if(q.b||q.ref!=null||q.water)break;}
+      if(hit&&k>=2&&!(hover&&P.road))dashed(wx(P.x)+dx*.5,wx(P.z)+dz*.5,wx(hit.x)-dx*.5,wx(hit.z)-dz*.5,yy);}
+    // the extension of a nearby road end that this point lies on
+    for(let dz=-20;dz<=20;dz++)for(let dx=-20;dx<=20;dx++){if(dx&&dz)continue;const r=T(P.x+dx,P.z+dz);if(!r||!r.road||r.water||r.rt==='h'||inL.has(key(r))||(!dx&&!dz))continue;const nb=roadNeighbors(r);if(nb.length!==1)continue;
+      const ux=r.x-nb[0].x,uz=r.z-nb[0].z;if(Math.sign(-dx)!==ux||Math.sign(-dz)!==uz)continue;const d=Math.abs(dx)+Math.abs(dz);
+      dashed(wx(r.x)+ux*.5,wx(r.z)+uz*.5,wx(P.x)+ux*Math.min(3,d*.3),wx(P.z)+uz*Math.min(3,d*.3),yy);}}
+  const upd=()=>{rgDash.instanceMatrix.needsUpdate=true;rgDash.instanceColor.needsUpdate=true;rgRing.instanceMatrix.needsUpdate=true;};
   if(hover||list.length<2){upd();return;}
-  // 3) while dragging: the road's own line continues past its end, and a right-angle line crosses the end (as in CS)
-  const ew=a.x!==b.x,ux=ew?Math.sign(b.x-a.x):0,uz=ew?0:Math.sign(b.z-a.z),X=wx(b.x),Z=wx(b.z);
-  seg(X+ux*.5,Z+uz*.5,X+ux*6.5,Z+uz*6.5,yy+.002,.03,FAINT);seg(X-uz*4,Z-ux*4,X+uz*4,Z+ux*4,yy+.002,.03,FAINT);
-  seg(wx(a.x)-ux*.5,wx(a.z)-uz*.5,wx(a.x)-ux*4.5,wx(a.z)-uz*4.5,y0(a)+.002,.03,FAINT);
-  // ticks every 50 m across the road, labels every 100 m, the total length and direction at the end
-  for(let i=2;i<list.length;i+=2){const t=list[i],tx=wx(t.x)-ux*.5,tz=wx(t.z)-uz*.5;seg(tx-uz*.32,tz-ux*.32,tx+uz*.32,tz+ux*.32,y0(t),.05,0xffffff);if(i%4===0&&i<list.length-1)label(t,(i*25>=1000?(i*25/1000).toFixed(1)+' km':i*25+' m'),'#7fd3ff');}
-  const L=list.length*25,dirN=ew?(b.x>a.x?'east':'west'):(b.z>a.z?'south':'north');label(b,`${L>=1000?(L/1000).toFixed(1)+' km':L+' m'} ${dirN}`,bad?'#ff6b6b':'#3ddc84');upd();}
+  // length at the middle of the road, angle where it joins an existing road
+  const m=list[Math.floor(list.length/2)],L=list.length*25;label(wx(m.x)+(list.length%2?0:(a.x!==b.x?-.5*Math.sign(b.x-a.x):0)),wx(m.z)+(list.length%2?0:(a.x===b.x?-.5*Math.sign(b.z-a.z):0)),y0(m)+.04,L>=1000?(L/1000).toFixed(2)+' km':L+' m');
+  const ew=a.x!==b.x;for(const[t,sg]of[[a,-1],[b,1]]){const dir=ew?[Math.sign(b.x-a.x)*sg,0]:[0,Math.sign(b.z-a.z)*sg],n=T(t.x+dir[0],t.z+dir[1]);let ang=null;
+    if(n&&n.road&&!inL.has(key(n))){const nb=roadNeighbors(n).filter(q=>!inL.has(key(q)));ang=nb.some(q=>(q.x-n.x)===dir[0]&&(q.z-n.z)===dir[1])||nb.length===0?'180°':'90°';}
+    else for(const[px,pz]of ew?[[0,1],[0,-1]]:[[1,0],[-1,0]]){const q=T(t.x+px,t.z+pz);if(q&&q.road&&!inL.has(key(q)))ang='90°';}
+    if(ang)label(wx(t.x)+dir[0]*.75,wx(t.z)+dir[1]*.75,y0(t)+.04,ang);}
+  upd();}
 const _rgv=new THREE.Vector3();function placeRGL(){for(const L of rgL){_rgv.copy(L.v).project(camera);const vis=_rgv.z<1&&Math.abs(_rgv.x)<1.1&&Math.abs(_rgv.y)<1.1;L.el.style.display=vis?'':'none';if(vis){L.el.style.left=((_rgv.x+1)/2*innerWidth)+'px';L.el.style.top=((1-_rgv.y)/2*innerHeight)+'px';}}}
 // heights a road drawn now would get (same easing as elevProfile): target elevation, eased toward existing roads it joins at either end
 function ghostHeights(list,ew){if(!roadElev)return null;const n=list.length,tg=roadElev*EL_S,h=new Array(n).fill(tg),a=list[0],b=list[n-1],d=ew?[Math.sign(b.x-a.x)||1,0]:[0,Math.sign(b.z-a.z)||1];
