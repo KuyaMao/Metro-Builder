@@ -835,7 +835,7 @@ ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
 // openings in the ground over lowered roads (open cuttings, tunnel mouths): a mask texture the ground shader discards through
 const HM_R=6,hmCv=document.createElement('canvas');hmCv.width=hmCv.height=N*HM_R;const hmCtx=hmCv.getContext('2d'),hmTex=new THREE.CanvasTexture(hmCv);hmTex.flipY=false;hmTex.generateMipmaps=false;hmTex.minFilter=hmTex.magFilter=THREE.LinearFilter;
 const GHOLE={map:{value:hmTex},n:{value:0}};let holesDirty=false;
-const SEAU={uSeaPF:{value:0},uSeaG:{value:new THREE.Color(1,1,1)},uSeaGF:{value:0},uSeaT:{value:new THREE.Color(1,1,1)},uSeaTF:{value:0}};
+const SEAU={uSeaB:{value:0},uSeaPF:{value:0},uSeaG:{value:new THREE.Color(1,1,1)},uSeaGF:{value:0},uSeaT:{value:new THREE.Color(1,1,1)},uSeaTF:{value:0}};
 ground.material._obc0=sh=>{sh.uniforms.uHoleMap=GHOLE.map;sh.uniforms.uNH=GHOLE.n;sh.uniforms.uSeaG=SEAU.uSeaG;sh.uniforms.uSeaGF=SEAU.uSeaGF;sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSeaG;uniform float uSeaGF;').replace('#include <map_fragment>','#include <map_fragment>\n  diffuseColor.rgb=mix(diffuseColor.rgb,uSeaG*(.75+.5*dot(diffuseColor.rgb,vec3(.33))),uSeaGF);');
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvGW=(modelMatrix*vec4(transformed,1.0)).xyz;');
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vGW;uniform sampler2D uHoleMap;uniform int uNH;').replace('void main() {','void main() {\n  if(uNH>0){vec2 hu=(vGW.xz+'+(N/2).toFixed(1)+')/'+N.toFixed(1)+';if(hu.x>0.&&hu.y>0.&&hu.x<1.&&hu.y<1.&&texture2D(uHoleMap,hu).r>.5)discard;}');};
@@ -1053,13 +1053,20 @@ const IMP={ready:false,quad:new THREE.PlaneGeometry(1,1),mat:null,depth:null,k:{
 // birch and poplar = tree_small_02 (the slender broadleaf already used for the round kind); palms stay modelled (no CC0 palm to render)
 // park and yard trees on service buildings use shared impostor materials (their pictures arrive with the texture pack)
 let SP_TREES=null;const BT_IMP=!!(window.TEXPACK&&TEXPACK.imp_tree_small_02&&TEXPACK.imp_pine),IMPB={};
-const IMPK={round:['imp_round',25.219/19.506,.78],oak:['imp_oak',5.229/5.027],pine:['imp_pine',21.441/20.616,1,.5],spruce:['imp_spruce',19.752/18.992,1,.38],birch:['imp_tree_small_02',6.784/4.54],poplar:['imp_tree_small_02',6.784/4.54]};
-const IMP_H=.36,IMP_S=IMP_H*6.784/4.54;   // tree height in world units, card size (the render frame is 6.78 m for a 4.54 m tree)
+// frame/height of the small broadleaf (Poly Haven tree_small_02) render, used by the round, birch, poplar, street and park trees
+const SM_FR=6.637/5.341;
+// bare (leafless) renders of the broadleaf trees, for winter
+const BAREU={small:{value:null},round:{value:null},oak:{value:null}},BAREK={imp_tree_small_02:'small',imp_round:'round',imp_oak:'oak'};
+const IMPK={round:['imp_round',25.219/19.506,.78],oak:['imp_oak',5.229/5.027],pine:['imp_pine',21.441/20.616,1,.5],spruce:['imp_spruce',19.752/18.992,1,.38],birch:['imp_tree_small_02',SM_FR],poplar:['imp_tree_small_02',SM_FR]};
+const IMP_H=.36,IMP_S=IMP_H*SM_FR;   // tree height in world units, card size (render frame / tree height)
 // one patch per tree kind: its own card height and size; evergreens keep their green through autumn and winter
 // AX: share of the card's width the tree really uses (slim conifers get slim cards, so no time is spent on empty pixels)
-const impPatchF=(IH,IS,ev,AX=1)=>sh=>{sh.uniforms.uH={value:IH*.5};sh.uniforms.uS={value:IS};sh.uniforms.uAX={value:AX};
-  sh.vertexShader='uniform float uH,uS,uAX;\n'+sh.vertexShader.replace('#include <project_vertex>',`
+// AX: share of the card's width the tree really uses (slim conifers get slim cards, so no time is spent on empty pixels)
+// BU: {value:texture} of the same tree rendered bare (leafless) for broadleaf kinds; dep: the shadow (depth) version
+const impPatchF=(IH,IS,ev,AX=1,dep=false,BU=null)=>sh=>{sh.uniforms.uH={value:IH*.5};sh.uniforms.uS={value:IS};sh.uniforms.uAX={value:AX};
+  sh.vertexShader='uniform float uH,uS,uAX;\nvarying float vIR;\n'+sh.vertexShader.replace('#include <project_vertex>',`
   vec4 ctrW=modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.);float isc=length(instanceMatrix[0].xyz);ctrW.y+=uH*isc;
+  vIR=fract(sin(dot(floor(ctrW.xz*400.),vec2(91.345,47.853)))*43758.5453);
   vec3 toC=cameraPosition-ctrW.xyz;vec3 fw=normalize(toC);vec3 rt=normalize(cross(vec3(0.,1.,0.),fw));vec3 upv=cross(fw,rt);
   vec3 wp=ctrW.xyz+(rt*position.x*uAX+upv*position.y)*uS*isc;
   vec4 mvPosition=viewMatrix*vec4(wp,1.);gl_Position=projectionMatrix*mvPosition;
@@ -1069,26 +1076,43 @@ const impPatchF=(IH,IS,ev,AX=1)=>sh=>{sh.uniforms.uH={value:IH*.5};sh.uniforms.u
   vMapUv=vec2(((uv.x-.5)*uAX+.5+fr)/8.,(uv.y+row)*.5);
   #endif`);
   sh.vertexShader=sh.vertexShader.replace('#include <beginnormal_vertex>','vec3 objectNormal=vec3(0.,1.,0.);\n#ifdef USE_TANGENT\nvec3 objectTangent=vec3(1.,0.,0.);\n#endif');
+  sh.fragmentShader='varying float vIR;\n'+sh.fragmentShader;
   if(sh.fragmentShader.includes('#include <color_fragment>'))sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#if defined(USE_COLOR)||defined(USE_INSTANCING_COLOR)\ndiffuseColor.rgb*=mix(vec3(1.),vColor*2.,.3);\n#endif');
-  if(!ev){sh.uniforms.uSeaT=SEAU.uSeaT;sh.uniforms.uSeaTF=SEAU.uSeaTF;sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSeaT;uniform float uSeaTF;').replace('#include <alphatest_fragment>','#include <alphatest_fragment>\n  {float lm=dot(diffuseColor.rgb,vec3(.3,.55,.15));if(diffuseColor.g>diffuseColor.r*1.02)diffuseColor.rgb=mix(diffuseColor.rgb,uSeaT*(.45+1.6*lm),uSeaTF);}');}};
-const impPatch=impPatchF(IMP_H,IMP_S,false);
-for(const[k,H,fr,ev,ax]of[['round',.48,6.784/4.54,false,1],['pine',.56,21.441/20.616,true,.5]]){const mat=new THREE.MeshLambertMaterial({alphaTest:.45,side:THREE.DoubleSide});mat.onBeforeCompile=impPatchF(H,H*fr,ev,ax);mat.customProgramCacheKey=()=>'impb'+k;
-  const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,alphaTest:.45,side:THREE.DoubleSide});depth.onBeforeCompile=impPatchF(H,H*fr,true,ax);depth.customProgramCacheKey=()=>'impbd'+k;IMPB[k]={mat,depth};}
+  if(!ev&&BU){sh.uniforms.tBare=BU;sh.uniforms.uSeaT=SEAU.uSeaT;sh.uniforms.uSeaTF=SEAU.uSeaTF;sh.uniforms.uSeaB=SEAU.uSeaB;sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSeaT;uniform float uSeaTF,uSeaB;uniform sampler2D tBare;').replace('#include <alphatest_fragment>',IMP_SEA_FRAG(dep));}};
+// seasons on broadleaf impostors. The same tree is also rendered bare, which tells leaves from bark: only the leaves change colour
+// (each tree its own shade, yellow to orange-red, in autumn), and in winter each tree drops its leaves (at slightly different
+// times) and stands as bare trunk and branches, its shadow too
+const IMP_SEA_FRAG=dep=>`#include <alphatest_fragment>
+  {vec4 bb=texture2D(tBare,vMapUv);`+(dep?`vec3 iT=vec3(1.);`:`
+   #if defined(USE_COLOR)||defined(USE_INSTANCING_COLOR)
+   vec3 iT=mix(vec3(1.),vColor*2.,.3);
+   #else
+   vec3 iT=vec3(1.);
+   #endif`)+`
+   if(vIR<uSeaB){if(bb.a<.5)discard;diffuseColor.rgb=bb.rgb*iT;}`+(dep?'}':`
+   else{float lf=max(1.-step(.5,bb.a),step(.1,distance(diffuseColor.rgb,bb.rgb*iT)));
+    if(lf>.5){float h1=fract(sin(dot(floor(vMapUv*vec2(1536.,384.)),vec2(12.9898,78.233)))*43758.5453);
+     float lm=dot(diffuseColor.rgb,vec3(.3,.55,.15));vec3 tc=uSeaT*mix(vec3(1.12,.72,.5),vec3(1.,1.1,.85),fract(vIR*13.7))*(.92+.16*h1);
+     diffuseColor.rgb=mix(diffuseColor.rgb,tc*(.4+1.7*lm),uSeaTF);}}}`);
+const impPatch=impPatchF(IMP_H,IMP_S,false,1,false,BAREU.small);
+for(const[k,H,fr,ev,ax]of[['round',.48,SM_FR,false,1],['pine',.56,21.441/20.616,true,.5]]){const mat=new THREE.MeshLambertMaterial({alphaTest:.45,side:THREE.DoubleSide});mat.onBeforeCompile=impPatchF(H,H*fr,ev,ax,false,ev?null:BAREU.small);mat.customProgramCacheKey=()=>'impb'+k;
+  const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,alphaTest:.45,side:THREE.DoubleSide});depth.onBeforeCompile=impPatchF(H,H*fr,ev,ax,true,ev?null:BAREU.small);depth.customProgramCacheKey=()=>'impbd'+k;IMPB[k]={mat,depth};}
 function impInit(){const im=PACK.imp_tree_small_02;if(!im)return;const t=new THREE.Texture(im);t.needsUpdate=true;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
   IMP.mat=new THREE.MeshLambertMaterial({map:t,alphaTest:.45,side:THREE.DoubleSide});IMP.mat.onBeforeCompile=impPatch;IMP.mat.customProgramCacheKey=()=>'imp';
-  IMP.depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:t,alphaTest:.45,side:THREE.DoubleSide});IMP.depth.onBeforeCompile=impPatch;IMP.depth.customProgramCacheKey=()=>'impd';
+  IMP.depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:t,alphaTest:.45,side:THREE.DoubleSide});IMP.depth.onBeforeCompile=impPatchF(IMP_H,IMP_S,false,1,true,BAREU.small);IMP.depth.customProgramCacheKey=()=>'impd';
   for(const P of TPL){const m=P.c,sph=m.boundingSphere;const q=IMP.quad.clone();q.boundingSphere=sph.clone();m.userData.gh=m.userData.gl=m.userData.gf=q;m.geometry=q;m.material=IMP.mat;m.customDepthMaterial=IMP.depth;}
   if(forestR){forestR.geometry=IMP.quad.clone();forestR.material=IMP.mat;}
   
   // the other wild-tree kinds get realistic impostors too (Poly Haven CC0 trees rendered in Blender): each keeps the height of the tree it replaces
   const texC={},tex=k=>{if(texC[k])return texC[k];const im=PACK[k];if(!im)return null;const t=new THREE.Texture(im);t.needsUpdate=true;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return texC[k]=t;};texC.imp_tree_small_02=t;
   for(const slot in IMPK){const[tk,fr,hm=1,ax=1]=IMPK[slot],tx=tex(tk);if(!tx)continue;const g=TGEO[slot][0];if(!g.boundingBox)g.computeBoundingBox();const H=(g.boundingBox.max.y-Math.min(0,g.boundingBox.min.y))*hm,ev=!!EVERG[slot];
-    const mt=new THREE.MeshLambertMaterial({map:tx,alphaTest:.45,side:THREE.DoubleSide});mt.onBeforeCompile=impPatchF(H,H*fr,ev,ax);mt.customProgramCacheKey=()=>'imp'+(ev?'e':'');
-    const dp=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:tx,alphaTest:.45,side:THREE.DoubleSide});dp.onBeforeCompile=impPatchF(H,H*fr,true,ax);dp.customProgramCacheKey=()=>'impd';
+    const mt=new THREE.MeshLambertMaterial({map:tx,alphaTest:.45,side:THREE.DoubleSide});const BU=ev?null:BAREU[BAREK[tk]];mt.onBeforeCompile=impPatchF(H,H*fr,ev,ax,false,BU);mt.customProgramCacheKey=()=>'imp'+(ev?'e':'');
+    const dp=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:tx,alphaTest:.45,side:THREE.DoubleSide});dp.onBeforeCompile=impPatchF(H,H*fr,ev,ax,true,BU);dp.customProgramCacheKey=()=>'impd'+(ev?'e':'');
     IMP.k[slot]={mat:mt,depth:dp};
     for(const P of TPL){const m=P.k[slot],q=IMP.quad.clone();q.boundingSphere=m.boundingSphere.clone();m.userData.gh=m.userData.gl=m.userData.gf=q;m.geometry=q;m.material=mt;m.customDepthMaterial=dp;}
     for(const key in forestK){if(key==='imp'||!key.startsWith(slot))continue;const m=forestK[key];if(!/^[a-z]+F?\d$/.test(key)||key.replace(/F?\d$/,'')!==slot)continue;m.geometry=IMP.quad.clone();m.material=mt;m.boundingSphere=null;if(m.count)m.computeBoundingSphere();}}
-  for(const[k,tk,H,fr,ev]of[['round','imp_tree_small_02',.48,6.784/4.54,false],['pine','imp_pine',.56,21.441/20.616,true]]){const B=IMPB[k],tx=tex(tk);if(!B||!tx)continue;B.mat.map=tx;B.depth.map=tx;B.mat.needsUpdate=B.depth.needsUpdate=true;}
+  for(const bk in BAREU)BAREU[bk].value=tex({small:'imp_tree_small_02_bare',round:'imp_round_bare',oak:'imp_oak_bare'}[bk]);
+  for(const[k,tk,H,fr,ev]of[['round','imp_tree_small_02',.48,SM_FR,false],['pine','imp_pine',.56,21.441/20.616,true]]){const B=IMPB[k],tx=tex(tk);if(!B||!tx)continue;B.mat.map=tx;B.depth.map=tx;B.mat.needsUpdate=B.depth.needsUpdate=true;}
   scene.traverse(o=>{if(o.userData.btree)o.visible=true;});
   IMP.ready=true;treeDirty=true;}
 let treeLodT=0;function treeLod(dt){treeLodT-=dt;if(treeLodT>0)return;treeLodT=.25;const p=camera.position;const lo=typeof hiGfx!=='undefined'&&!hiGfx;for(const P of TPL){const dd=Math.hypot(p.x-P.cx,p.y,p.z-P.cz)-PLOT*.5,lv=dd>(lo?30:45)?2:dd>(lo?10:18)?1:0;for(const m of P.all){const g=lv===2?m.userData.gf:lv===1?m.userData.gl:m.userData.gh;if(m.geometry!==g)m.geometry=g;}}}
@@ -2052,7 +2076,12 @@ function roadParts0(t,out){
   const E=C+sw,ixAp=!!(t._ramp&&t._ramp[4]&&t._ramp[5]!=='el'&&t._ramp[5]!=='gs'&&!isBigIx(t._ramp[4]===1?T(t.x+t._ramp[0],t.z+t._ramp[1]):T(t.x+2*t._ramp[0],t.z+2*t._ramp[1]))),/* an interchange approach on its embankment: the sidewalk keeps its normal width, the wall stands at its edge */vg=sws!=='n'&&!t.water&&(!t._ramp||t._ramp[5]==='el'||t._ramp[5]==='gs'||ixAp)&&E<.46&&!hw,F=straight?null:jFil(t);
   const cDist=(px,pz)=>{let d=Math.hypot(Math.max(0,Math.abs(px)-C),Math.max(0,Math.abs(pz)-C));for(const dd of[1,2,4,8])if(m&dd){const a=ag[dd].Ca,ex=dd&5?Math.max(0,Math.abs(px)-a):Math.max(0,(dd===2?C-px:px+C)),ez=dd&5?Math.max(0,(dd===4?C-pz:pz+C)):Math.max(0,Math.abs(pz)-a);d=Math.min(d,Math.hypot(ex,ez));}return d;};
   for(const[x0,z0,x1,z1]of outer){if(Math.abs(x1-x0)<.002||Math.abs(z1-z0)<.002)continue;
-    if(sws==='n'){q(x0,z0,x1,z1,y-.0005,t.water?0x9a958c:RCOL.verge);continue;}
+    // no sidewalks: the natural ground of the map shows beside the road (no painted lawn); a highway has a paved shoulder; a bridge deck stays concrete
+    if(sws==='n'){if(t.water)q(x0,z0,x1,z1,y-.0005,0x9a958c);else if(hw)q(x0,z0,x1,z1,y,RCOL.hasp);
+      // raised or sunken road without sidewalks: a concrete deck strip out to the parapet (E), nothing beyond it
+      else if(t.el){const Ed=t._ramp?C+.03:E,ct=(a0,a1)=>{const p=[a0,a1];for(const e of[-Ed,Ed])if(e>a0+.002&&e<a1-.002)p.splice(p.length-1,0,e);return p;},xs=ct(Math.min(x0,x1),Math.max(x0,x1)),zs=ct(Math.min(z0,z1),Math.max(z0,z1));
+        for(let i=0;i<xs.length-1;i++)for(let j=0;j<zs.length-1;j++)if(cDist((xs[i]+xs[i+1])/2,(zs[j]+zs[j+1])/2)<=Ed-C+.004)q(xs[i],zs[j],xs[i+1],zs[j+1],y-.0005,0x9a958c);}
+      continue;}
     if(!vg){bx(x0,z0,x1,z1,y-.004,.01,RCOL.walk);continue;}
     const elT=!!(t._ramp&&t._ramp[5]==='el'),Ee=elT?E+.012:E,cut=(a0,a1)=>{const p=[Math.min(a0,a1),Math.max(a0,a1)];for(const e of[-Ee,Ee])if(e>p[0]+.002&&e<p[p.length-1]-.002)p.splice(p.length-1,0,e);return p.sort((u,v)=>u-v);};
     const xs=cut(x0,x1),zs=cut(z0,z1);
@@ -2216,7 +2245,7 @@ function nodeParts(t,A,out){const cx=wx(t.x),cz=wx(t.z),y=.012,P=(g,c)=>out.road
   const start=new Map(A.map(a=>[a,0]));for(const c of cor){start.set(c.a,Math.max(start.get(c.a),c.sA));start.set(c.b,Math.max(start.get(c.b),c.sB));}
   for(const c of cor){const sw=(c.a.g.sw+c.b.g.sw)/2,bka=c.a.g.bk,bkb=c.b.g.bk,noSw=c.a.g.sws==='n'||c.b.g.sws==='n';
     if(!noSw&&sw>0){P(bandGeo(c.P,polyOff(c.P,sw,cx,cz),y+.006),RCOL.walk);P(bandGeo(c.P,polyOff(c.P,.012,cx,cz),y+.0065),RCOL.curb);}
-    else P(bandGeo(c.P,polyOff(c.P,.06,cx,cz),y-.0004),RCOL.verge);
+    else if(c.a.g.hw&&c.b.g.hw)P(bandGeo(c.P,polyOff(c.P,.06,cx,cz),y+.0001),RCOL.hasp);else if(t.el||t.water)P(bandGeo(c.P,polyOff(c.P,.06,cx,cz),y-.0004),0x9a958c);
     if(bka||bkb){const bf=v=>-(bka*(1-v)+bkb*v);P(bandGeo(c.P,polyOff(c.P,bf,cx,cz),y+.0012),RCOL.bike);P(bandGeo(polyOff(c.P,v=>bf(v)+.0035,cx,cz),polyOff(c.P,v=>bf(v)-.0035,cx,cz),y+.0016),RCOL.wht);}
     else if(!noSw&&[c.a,c.b].every(x=>x.g.r===RT.a||x.g.r===RT.b))P(bandGeo(polyOff(c.P,-.012,cx,cz),polyOff(c.P,-.02,cx,cz),y+.0014),RCOL.wht);}
   // arm markings between the rounded corners and the tile edge, with a stop line and a zebra where people cross
@@ -2285,7 +2314,7 @@ function cornerParts(t,m,X,Z,y,g,out){const{r,hw,bk,C,sw,sws}=g,DV={1:[0,-1],2:[
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(p,3));geo.setAttribute('normal',new THREE.BufferAttribute(nr,3));geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));P(geo,col);};
   const asp=hw?RCOL.hasp:RCOL.asp,E=C+sw,ym=y+.0012;
   // ground under the bend: sidewalk paving everywhere (or verge on roads without sidewalks); the inner corner is a small plaza
-  if(sws==='n')rib(-.5,.5,y-.0005,RCOL.verge);
+  if(sws==='n'){if(hw)rib(-.5,.5,y-.0005,RCOL.hasp);else if(t.water)rib(-.5,.5,y-.0005,0x9a958c);else if(t.el){rib(C,E,y-.0005,0x9a958c);rib(-E,-C,y-.0005,0x9a958c);}}
   else{rib(C,E,y+.006,RCOL.walk);rib(-E,-C,y+.006,RCOL.walk);}
   rib(-C,C,y+.0063,asp);
   if(sws!=='n'){rib(C,C+.012,y+.0066,RCOL.curb);rib(-C-.012,-C,y+.0066,RCOL.curb);}
@@ -8835,7 +8864,7 @@ function curveParts(c,out){const g=CURVE_G(c),{r,hw,bk,C,sw,sws}=g,y=.012,ym=y+.
     geo.setAttribute('position',new THREE.BufferAttribute(p,3));geo.setAttribute('normal',new THREE.BufferAttribute(nr,3));geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));out.road.push([geo,col]);};
   const line=(u,w,col,dash)=>{if(!dash){rib(0,L,u-w/2,u+w/2,ym,col);return;}for(let s0=.06;s0<L;s0+=.25)rib(s0,Math.min(L,s0+.12),u-w/2,u+w/2,ym,col);};
   rib(0,L,-C,C,y,hw?RCOL.hasp:RCOL.asp);
-  for(const sg of[-1,1]){if(sws==='n')rib(0,L,sg>0?C:-.5,sg>0?.5:-C,y-.0005,RCOL.verge);
+  for(const sg of[-1,1]){if(sws==='n'){if(hw||WI.length)rib(0,L,sg>0?C:-.5,sg>0?.5:-C,y-.0005,hw?RCOL.hasp:0x9a958c);else if(c.el)rib(0,L,sg>0?C:-C-sw,sg>0?C+sw:-C,y-.0005,0x9a958c);}
     else{rib(0,L,sg>0?C:-C-sw,sg>0?C+sw:-C,y+.006,RCOL.walk);rib(0,L,sg>0?C:-C-.012,sg>0?C+.012:-C,y+.0065,RCOL.curb);
       if(sws==='t'&&sw>=.07)for(let s0=.3;s0<L-.2;s0+=.55){const u=sg*(C+sw*.27),h=Math.min(.03,sw*.25);rib(s0,s0+2*h,u-h,u+h,y+.0068,RCOL.pit);}}}
   if(r===RT.s)line(0,.018,RCOL.yel,true);
@@ -9133,7 +9162,7 @@ function applySeason(){if(!G||typeof SEAU==='undefined')return;const S=seasonAt(
   if(S.spring){tc=new THREE.Color(0x8fd15a);tf=S.spring*.5;gc=new THREE.Color(0x7cbf4a);gf=S.spring*.25;}
   if(S.dry){gc=new THREE.Color(0xb3a868);gf=S.dry*.28;tc=new THREE.Color(0x9a9a4a);tf=S.dry*.3;}
   if(S.desert){gc=new THREE.Color(0xd2b27e);gf=.7;tc=new THREE.Color(0x8f9a58);tf=.35;}
-  if(gc)SEAU.uSeaG.value.copy(gc);SEAU.uSeaGF.value=gf;if(tc)SEAU.uSeaT.value.copy(tc);SEAU.uSeaTF.value=tf;SEAU.uSeaPF.value=S.winter?tf:0;}
+  if(gc)SEAU.uSeaG.value.copy(gc);SEAU.uSeaGF.value=gf;if(tc)SEAU.uSeaT.value.copy(tc);SEAU.uSeaTF.value=tf;SEAU.uSeaPF.value=S.winter?tf:0;SEAU.uSeaB.value=S.winter?Math.min(1,S.winter*1.15)*.94:0;}
 function weatherNow(){if(weatherMode==='real'){const r=RealWx.get();if(r)return r.w;return G?weatherAt(G.day):'clear';}if(weatherMode!=='auto')return weatherMode;if(!G)return"clear";return weatherAt(G.day);}
 // temperature (°C) for the season, time of day and sky
 function tempNow(day,w){if(weatherMode==='real'){const r=RealWx.get();if(r)return r.temp;}const m=Math.floor((day||0)/30)%12,se=seasonEff(),C=CAPS[curMap()],season=se==='desert'?[19,21,24,29,33,35,37,37,34,30,25,21][m]:(se==='temperate'||(C&&C.clim==='temperate'))?(C&&C.nosnow?[11,12,14,16,18,21,23,24,22,18,14,12]:[-2,0,6,12,17,22,25,24,19,12,6,1])[m]:[27,28,30,32,33,31,29,29,29,29,28,27][m],h=clock*24,diurnal=-3.2*Math.cos((h-14)/24*Math.PI*2);return Math.round(season+diurnal-(w==='rain'?3:w==='cloudy'?1:0));}

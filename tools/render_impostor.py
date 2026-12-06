@@ -3,6 +3,13 @@ import bpy, sys, math, os, mathutils
 args = sys.argv[sys.argv.index('--') + 1:]
 blend, out, obj_name, res, samples = args[0], args[1], args[2], int(args[3]), int(args[4])
 bpy.ops.wm.open_mainfile(filepath=blend)
+
+# IMP_BARE=1: leaves become fully transparent, so the same views show the bare tree (used for winter)
+if os.environ.get('IMP_BARE')=='1':
+    for m in bpy.data.materials:
+        if m.name.endswith('_leaves'):
+            m.use_nodes=True;nt=m.node_tree;nt.nodes.clear();o=nt.nodes.new('ShaderNodeOutputMaterial');t=nt.nodes.new('ShaderNodeBsdfTransparent');nt.links.new(t.outputs[0],o.inputs[0])
+    bpy.context.scene.cycles.transparent_max_bounces=256;bpy.context.scene.cycles.max_bounces=max(bpy.context.scene.cycles.max_bounces,256)   # dense crowns: many see-through layers, else they render black
 sc = bpy.context.scene
 # keep only the chosen tree object
 for o in list(sc.objects):

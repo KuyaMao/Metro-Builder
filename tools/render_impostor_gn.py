@@ -1,8 +1,15 @@
-# Renders impostor views of a Poly Haven geometry-nodes tree (blend file, object name): 8 azimuths x 2 elevations, RGBA, centred on the tree. Usage: python3 render_impostor_gn.py -- <blend> <outdir> <object> <res> <samples>
+# Renders impostor views of a Poly Haven geometry-nodes tree: 8 azimuths x 2 elevations, RGBA, centred on the tree. IMP_BARE=1 renders the bare (leafless) version for winter. Usage: python3 render_impostor_gn.py -- <blend> <outdir> <object> <res> <samples>
 import bpy, sys, math, os, mathutils
 a=sys.argv[sys.argv.index('--')+1:]
 blend,out,obj_name,res,samples=a[0],a[1],a[2],int(a[3]),int(a[4]);only=a[5] if len(a)>5 else None
 bpy.ops.wm.open_mainfile(filepath=blend)
+
+# IMP_BARE=1: leaves become fully transparent, so the same views show the bare tree (used for winter)
+if os.environ.get('IMP_BARE')=='1':
+    for m in bpy.data.materials:
+        if m.name.endswith('_leaves'):
+            m.use_nodes=True;nt=m.node_tree;nt.nodes.clear();o=nt.nodes.new('ShaderNodeOutputMaterial');t=nt.nodes.new('ShaderNodeBsdfTransparent');nt.links.new(t.outputs[0],o.inputs[0])
+    bpy.context.scene.cycles.transparent_max_bounces=256;bpy.context.scene.cycles.max_bounces=max(bpy.context.scene.cycles.max_bounces,256)   # dense crowns: many see-through layers, else they render black
 sc=bpy.context.scene
 for o in list(sc.objects):
     if o.name!=obj_name:o.hide_render=True
