@@ -1168,11 +1168,32 @@ function buildHills(){hillDirty=false;hillT=performance.now();if(!G)return;const
   if(!hillMesh){const g=new THREE.PlaneGeometry(N,N,N,N).rotateX(-Math.PI/2);const uv=g.attributes.uv,p=g.attributes.position;for(let k=0;k<p.count;k++)uv.setXY(k,(p.getX(k)+GI/2)/GI,1-(p.getZ(k)+GI/2)/GI);
     hillMesh=new THREE.Mesh(g,ground.material);hillMesh.receiveShadow=true;hillMesh.castShadow=true;scene.add(hillMesh);}
   // the ground levels itself over a second or two where you build (and rises back where you clear), like CS terraforming
-  const first=!HLC||HLC.length!==W*W||hillMap!==hillMapC;if(first){HLC=HH.slice();hillMapC=hillMap;}hillAnim=true;hillStep(first?1e9:0);hillMesh.visible=any||HLC.some(v=>v>.01);treeDirty=true;}
+  const first=!HLC||HLC.length!==W*W||hillMap!==hillMapC;if(first){HLC=HH.slice();hillMapC=hillMap;}hillAnim=true;hillAB=null;hillBox=null;hillStep(first?1e9:0);hillMesh.visible=any||HLC.some(v=>v>.01);treeDirty=true;}
 let HLC=null,hillAnim=false,hillMapC='',hillNT=0;
-function hillStep(dt){if(!hillAnim||!hillMesh||!HLC||!HH)return;const W=N+1,a=1-Math.exp(-dt*2.2);let moving=false;for(let k=0;k<HLC.length;k++){const d=HH[k]-HLC[k];if(d<-.002)HLC[k]=HH[k];else if(d>.002){HLC[k]+=d*a;moving=true;}else HLC[k]=HH[k];} // lowering is instant (nothing you build is ever buried), rising eases in
-  const p=hillMesh.geometry.attributes.position;for(let k=0;k<p.count;k++){const i=Math.round(p.getX(k)+N/2),j=Math.round(p.getZ(k)+N/2);p.setY(k,HLC[j*W+i]-.006);}p.needsUpdate=true;
-  hillNT-=dt;if(!moving||hillNT<=0){hillMesh.geometry.computeVertexNormals();hillNT=.25;}if(!moving){hillAnim=false;hillMesh.geometry.computeBoundingSphere();if(landG.children.length)drawLand();}}
+function hillStep(dt){if(!hillAnim||!hillMesh||!HLC||!HH)return;const W=N+1,a=1-Math.exp(-dt*2.2);let moving=false;
+  // only the patch of ground that changed is eased and re-uploaded (a whole-map pass every frame made building roads stutter)
+  const B=hillAB||[0,N,0,N],p=hillMesh.geometry.attributes.position;
+  for(let j=B[2];j<=B[3];j++)for(let i=B[0];i<=B[1];i++){const k=j*W+i,d=HH[k]-HLC[k];if(d<-.002)HLC[k]=HH[k];else if(d>.002){HLC[k]+=d*a;moving=true;}else HLC[k]=HH[k];p.setY(k,HLC[k]-.006);} // lowering is instant (nothing you build is ever buried), rising eases in
+  p.needsUpdate=true;
+  hillNT-=dt;if(!moving||hillNT<=0){if(hillAB)hillNormals(B);else hillMesh.geometry.computeVertexNormals();hillNT=.25;}if(!moving){hillAnim=false;hillAB=null;hillMesh.geometry.computeBoundingSphere();if(landG.children.length)drawLand();}}
+// ground normals for one rectangle of grid vertices (central differences; the grid spacing is one tile)
+function hillNormals(B){const W=N+1,nm=hillMesh.geometry.attributes.normal,h=(i,j)=>HLC[clamp(j,0,N)*W+clamp(i,0,N)];
+  for(let j=Math.max(0,B[2]-1);j<=Math.min(N,B[3]+1);j++)for(let i=Math.max(0,B[0]-1);i<=Math.min(N,B[1]+1);i++){const nx=h(i-1,j)-h(i+1,j),nz=h(i,j-1)-h(i,j+1),ny=2,l=Math.hypot(nx,ny,nz);nm.setXYZ(j*W+i,nx/l,ny/l,nz/l);}nm.needsUpdate=true;}
+// tiles changed since the ground was last levelled: the box around them is re-levelled on its own (a road or building only
+// flattens the ground within a few tiles of it), and nothing happens at all when the levels come out the same
+let hillBox=null,hillAB=null;
+function hillMark(x,z){if(!hillBox)hillBox=[x,x,z,z];else{if(x<hillBox[0])hillBox[0]=x;if(x>hillBox[1])hillBox[1]=x;if(z<hillBox[2])hillBox[2]=z;if(z>hillBox[3])hillBox[3]=z;}}
+function hillPatch(){const bx=hillBox;hillBox=null;hillT=performance.now();if(!HD||!HH||!HLC||!hillMesh||(bx[1]-bx[0])*(bx[3]-bx[2])>120*120){buildHills();return;}
+  const R=9,W=N+1,x0=Math.max(0,bx[0]-2*R),x1=Math.min(N-1,bx[1]+2*R),z0=Math.max(0,bx[2]-2*R),z1=Math.min(N-1,bx[3]+2*R),w=x1-x0+1,D=new Int8Array(w*(z1-z0+1)).fill(9),q=[];
+  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){const t=G.tiles[z*N+x];if(t.road||t.b||t.ref!=null||t.zone||t.rail||t.metro||t.water||t.runway||t.rcov||t.cv||t.cvo||t.tram){D[(z-z0)*w+x-x0]=0;q.push((z-z0)*w+x-x0);}}
+  for(let hq=0;hq<q.length;hq++){const k=q[hq],d=D[k];if(d>=7)continue;const x=k%w,z=(k-x)/w;for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,nz=z+dz;if(nx<0||nz<0||nx>=w||nz>z1-z0)continue;const n=nz*w+nx;if(D[n]>d+1){D[n]=d+1;q.push(n);}}}
+  const ax0=Math.max(0,bx[0]-R),ax1=Math.min(N-1,bx[1]+R),az0=Math.max(0,bx[2]-R),az1=Math.min(N-1,bx[3]+R);
+  for(let z=az0;z<=az1;z++)for(let x=ax0;x<=ax1;x++)HD[z*N+x]=D[(z-z0)*w+x-x0];
+  let ch=false,any=false;const vi0=ax0,vi1=Math.min(N,ax1+1),vj0=az0,vj1=Math.min(N,az1+1);
+  for(let j=vj0;j<=vj1;j++)for(let i=vi0;i<=vi1;i++){const k=j*W+i,h=hillV(i,j);if(Math.abs(h-HH[k])>1e-4){ch=true;HH[k]=h;}if(h>.01)any=true;}
+  if(!ch)return;
+  const B=[vi0,vi1,vj0,vj1];hillAB=hillAnim&&!hillAB?null:hillAB?[Math.min(hillAB[0],B[0]),Math.max(hillAB[1],B[1]),Math.min(hillAB[2],B[2]),Math.max(hillAB[3],B[3])]:B;
+  hillAnim=true;if(any)hillMesh.visible=true;treeDirty=true;}
 /* ---------- landscaping: shape the land, dig or fill water, plant or clear trees (brush tools, like CS) ---------- */
 const LS=[['ls_raise','Raise land','Paint hills: hold to build the land up under the brush.','#8bc34a'],['ls_lower','Lower land','Bring hills down, as far as level ground.','#a1887f'],
   ['ls_level','Level land','Flattens to the height where you first press, for terraces and plateaus.','#ffd54f'],['ls_smooth','Smooth land','Softens bumps and sharp edges into gentle slopes.','#4fc3f7'],
@@ -1311,7 +1332,10 @@ function key(t){return t.z*N+t.x;}
 const linked=(t,n)=>(!t._cvl||t._cvl.includes(n)||(t._cvT&&t._cvT.has(n)))&&(!n._cvl||n._cvl.includes(t)||(n._cvT&&n._cvT.has(t)));
 // side roads that run into a curve join it (a "tap"): the curve tile links to that road and the road's asphalt runs on to the curve's centre line
 let _tapL=[];
-function refreshTaps(){_ndGen++;const old=new Set(_tapL.filter(t=>t._tap));for(const t of _tapL){t._cvT=null;t._tap=null;}_tapL=[];if(!G||!G.curves)return;
+// while one action edits many tiles (a whole road drawn at once) the curve side-road links are worked out once at the end,
+// not again for every tile (that scan walks every curved road)
+let tapHold=0,tapPend=false;
+function refreshTaps(){if(tapHold){tapPend=true;return;}tapPend=false;_ndGen++;const old=new Set(_tapL.filter(t=>t._tap));for(const t of _tapL){t._cvT=null;t._tap=null;}_tapL=[];if(!G||!G.curves)return;
   for(const id in G.curves){const c=G.curves[id];if(!c.S)continue;for(const k of c.core){const C=G.tiles[k];if(!C||!C._cvl)continue;
     for(const[dx,dz]of[[0,-1],[1,0],[0,1],[-1,0]]){const n=T(C.x+dx,C.z+dz);if(!n||!n.road||n.cv||n.cvo||C._cvl.includes(n)||n.water||key(n)===c.A||key(n)===c.B)continue;
       const o=T(n.x+dx,n.z+dz);let others=0;for(const[ex,ez]of[[0,-1],[1,0],[0,1],[-1,0]]){if(ex===-dx&&ez===-dz)continue;const q=T(n.x+ex,n.z+ez);if(q&&q.road&&!q.cv)others++;}
@@ -2074,10 +2098,21 @@ function roadParts0(t,out){
   for(const d of[1,2,4,8])if(m&d&&ag[d].Ca<C-.002){const a=ag[d].Ca;if(d===1)outer.push([-C,-.5,-a,-C],[a,-.5,C,-C]);if(d===4)outer.push([-C,C,-a,.5],[a,C,C,.5]);if(d===8)outer.push([-.5,-C,-C,-a],[-.5,a,-C,C]);if(d===2)outer.push([C,-C,.5,-a],[C,a,.5,C]);}
   // narrow streets: the sidewalk is sw wide and the rest of the tile is a grass strip (the ground shows through)
   const E=C+sw,ixAp=!!(t._ramp&&t._ramp[4]&&t._ramp[5]!=='el'&&t._ramp[5]!=='gs'&&!isBigIx(t._ramp[4]===1?T(t.x+t._ramp[0],t.z+t._ramp[1]):T(t.x+2*t._ramp[0],t.z+2*t._ramp[1]))),/* an interchange approach on its embankment: the sidewalk keeps its normal width, the wall stands at its edge */vg=sws!=='n'&&!t.water&&(!t._ramp||t._ramp[5]==='el'||t._ramp[5]==='gs'||ixAp)&&E<.46&&!hw,F=straight?null:jFil(t);
+  // does this strip of the tile (x0..x1, z0..z1, tile-local) lie in front of a building or building site? It is when it
+  // reaches a tile edge whose neighbour across that edge (or, at a corner, the tile across the corner) carries one
+  const hasB=n=>!!(n&&!n.road&&(n.b||n.ref!=null)),frontB=(x0,z0,x1,z1)=>{const xa=Math.min(x0,x1),xb=Math.max(x0,x1),za=Math.min(z0,z1),zb=Math.max(z0,z1),
+      xo=xa>C-.002||xb<-C+.002,zo=za>C-.002||zb<-C+.002,ex=xo?Math.sign(xa+xb):0,ez=zo?Math.sign(za+zb):0;
+    if((ex&&hasB(T(t.x+ex,t.z)))||(ez&&hasB(T(t.x,t.z+ez)))||(ex&&ez&&hasB(T(t.x+ex,t.z+ez))))return true;
+    // a strip inside a junction beside a narrower arm continues that arm's verge: paved when the arm's verge faces a building
+    const sx=Math.sign(xa+xb),sz=Math.sign(za+zb),rd=n=>!!(n&&n.road);
+    return (ex&&!ez&&sz&&rd(T(t.x+ex,t.z))&&hasB(T(t.x+ex,t.z+sz)))||(ez&&!ex&&sx&&rd(T(t.x,t.z+ez))&&hasB(T(t.x+sx,t.z+ez)));};
   const cDist=(px,pz)=>{let d=Math.hypot(Math.max(0,Math.abs(px)-C),Math.max(0,Math.abs(pz)-C));for(const dd of[1,2,4,8])if(m&dd){const a=ag[dd].Ca,ex=dd&5?Math.max(0,Math.abs(px)-a):Math.max(0,(dd===2?C-px:px+C)),ez=dd&5?Math.max(0,(dd===4?C-pz:pz+C)):Math.max(0,Math.abs(pz)-a);d=Math.min(d,Math.hypot(ex,ez));}return d;};
   for(const[x0,z0,x1,z1]of outer){if(Math.abs(x1-x0)<.002||Math.abs(z1-z0)<.002)continue;
     // no sidewalks: the natural ground of the map shows beside the road (no painted lawn); a highway has a paved shoulder; a bridge deck stays concrete
     if(sws==='n'){if(t.water)q(x0,z0,x1,z1,y-.0005,0x9a958c);else if(hw)q(x0,z0,x1,z1,y,RCOL.hasp);
+      // in front of a building or building site the strip is paved flush right up to the lot line (its forecourt and
+      // driveway reach the road), so no strip of ground is left between the road and the building
+      else if(!t.el&&!t._ramp&&frontB(x0,z0,x1,z1))q(x0,z0,x1,z1,y-.0005,RCOL.walk);
       // raised or sunken road without sidewalks: a concrete deck strip out to the parapet (E), nothing beyond it
       else if(t.el){const Ed=t._ramp?C+.03:E,ct=(a0,a1)=>{const p=[a0,a1];for(const e of[-Ed,Ed])if(e>a0+.002&&e<a1-.002)p.splice(p.length-1,0,e);return p;},xs=ct(Math.min(x0,x1),Math.max(x0,x1)),zs=ct(Math.min(z0,z1),Math.max(z0,z1));
         for(let i=0;i<xs.length-1;i++)for(let j=0;j<zs.length-1;j++)if(cDist((xs[i]+xs[i+1])/2,(zs[j]+zs[j+1])/2)<=Ed-C+.004)q(xs[i],zs[j],xs[i+1],zs[j+1],y-.0005,0x9a958c);}
@@ -2089,7 +2124,7 @@ function roadParts0(t,out){
       if(cDist((a+b)/2,(c+d)/2)>sw+(elT?.016:.004)){// grass strip with a low kerb along the sidewalk side
         // ...except in front of a building or building site: there the sidewalk is paved right up to the lot line, so the
         // building's front wall stands on the sidewalk with no strip of grass between them
-        if(straight&&!elT){const ns5=(m&5)&&!(m&10),px=(a+b)/2,pz=(c+d)/2,nb=ns5?T(t.x+Math.sign(px),t.z):T(t.x,t.z+Math.sign(pz));if(nb&&(nb.b||nb.ref!=null))bx(a,c,b,d,y-.004,.01,RCOL.walk);}
+        if(!elT&&frontB(a,c,b,d))bx(a,c,b,d,y-.004,.01,RCOL.walk);
         continue;}
       if(F&&jHas(F,Math.sign((a+b)/2),Math.sign((c+d)/2))&&Math.abs((a+b)/2)>C-.003&&Math.abs((c+d)/2)>C-.003)continue;
       bx(a,c,b,d,y-.004,.01,RCOL.walk);}}
@@ -2882,21 +2917,35 @@ function gsParts(J,out){const X=wx(J.x),Z=wx(J.z),H={x:J._ehx||0,z:J._ehz||0},Y=
   if(hu<-.02)for(const sg of[-1,1])elWall(W,P(up,-.5,sg*Eu),P(up,.5,sg*Eu),Y(hu),.02,Y(hu),.02);
   elGeo(W,ELC.wall,out);elGeo(Gd,ELC.gird,out);elGeo(Cp,ELC.cap,out);}
 // geometry: straight highway, the bridge deck with parapets and piers, ramps as raised ribbons with barriers
-function ichgParts(J,I,out){if(hhJ(J)){const az=I.X[0].x===J.x;out.bdet.push([new THREE.BoxGeometry(az?.05:1,.03,az?1:.05).translate(wx(J.x),.012+ICH_H+.015,wx(J.z)),RCOL.bar]);}const X=wx(J.x),Z=wx(J.z),ew=I.hx===1,Xr=I.X[0],xg=roadGeo(Xr),Cc=xg.C,sw=xg.sws==='n'?0:xg.sw,D=(g,c)=>out.bdet.push([g,c]),P=(g,c)=>out.road.push([g,c]);
+function ichgParts(J,I,out){if(hhJ(J)){const az=I.X[0].x===J.x;out.bdet.push([new THREE.BoxGeometry(az?.05:1,.03,az?1:.05).translate(wx(J.x),.012+ICH_H+.015,wx(J.z)),RCOL.bar]);}const X=wx(J.x),Z=wx(J.z),ew=I.hx===1,Xr=I.X[0],xg=roadGeo(Xr),Cc=xg.C,sw=xg.sws==='n'?0:xg.sw,D=(g,c)=>out.bdet.push([g,c]),P=(g,c)=>out.road.push([g,c]),
+  // the deck is exactly as wide as the approach embankment it continues (the approach's retaining-wall line), so the bridge
+  // edge, its parapet, the abutment's sides and the approach walls are one straight line: no abutment sticking out past the
+  // walls as a wedge, no step or gap where the bridge meets its approach. Cloverleaf/parclo approaches have no sidewalks
+  bigJ=isBigIx(J),Eap=bigJ?Cc+sw+.02:Cc+(xg.sws==='n'?.03:xg.sw)+.012;/* cloverleaf/parclo: the slip ramps join the arm right at the bridge end, so the deck keeps its width to cover where they start */
   J._mOv=ew?10:5;roadParts(J,out);J._mOv=null;
-  const y=.012+ICH_H,W=Cc+sw+.02,dk=(a0,a1,b0,b1,yy,h,c,to)=>{const g=ew?RB(Math.abs(b1-b0),h,Math.abs(a1-a0),X+(b0+b1)/2,yy,Z+(a0+a1)/2):RB(Math.abs(a1-a0),h,Math.abs(b1-b0),X+(a0+a1)/2,yy,Z+(b0+b1)/2);(to||D)(g,c);};
+  const y=.012+ICH_H,W=Eap,dk=(a0,a1,b0,b1,yy,h,c,to)=>{const g=ew?RB(Math.abs(b1-b0),h,Math.abs(a1-a0),X+(b0+b1)/2,yy,Z+(a0+a1)/2):RB(Math.abs(a1-a0),h,Math.abs(b1-b0),X+(a0+a1)/2,yy,Z+(b0+b1)/2);(to||D)(g,c);};
   // crossing road deck runs across the highway (along the non-highway axis)
   const q=(u0,u1,v0,v1,yy,c)=>P(ew?HQ(X+u0,Z+v0,X+u1,Z+v1,yy):HQ(X+v0,Z+u0,X+v1,Z+u1,yy),c);
   dk(-.5,.5,-W,W,y-.05,.05,0xb9b3a8);q(-Cc,Cc,-.5,.5,y+.0005,RCOL.asp);
   if(sw>0)for(const sg of[-1,1]){q(sg>0?Cc:-Cc-sw,sg>0?Cc+sw:-Cc,-.5,.5,y+.006,RCOL.walk);}
-  for(const sg of[-1,1]){const e=sg*W;dk(-.5,.5,e-.008,e+.008,y,.035,0xd6d1c7);}
+  for(const sg of[-1,1]){const e=sg*(W-.002);dk(-.5,.5,e-.008,e+.008,y,.035,0xd6d1c7);}
   // single span: no piers in the highway; each end rests on a sloped concrete abutment (spill-through face) with a bearing shelf, CS-style
-  for(const v of[-1,1]){const yb=y-.056,M=(r2,d2)=>ew?[X+d2,Z+r2]:[X+r2,Z+d2],a=M(v*.462,-W-.02),b=M(v*.462,W+.02),c=M(v*.56,W+.02),d=M(v*.56,-W-.02),pos=[];
+  // the abutment's sides stand in line with the approach embankment's retaining walls (on a cloverleaf/parclo the deck is a little
+  // wider and overhangs them slightly, as real decks do)
+  const Wa=bigJ?Cc+.006:W;
+  for(const v of[-1,1]){const yb=y-.056,M=(r2,d2)=>ew?[X+d2,Z+r2]:[X+r2,Z+d2],a=M(v*.462,-Wa),b=M(v*.462,Wa),c=M(v*.56,Wa),d=M(v*.56,-Wa),pos=[];
     pos.push(a[0],0,a[1],b[0],0,b[1],c[0],yb,c[1],a[0],0,a[1],c[0],yb,c[1],d[0],yb,d[1],a[0],0,a[1],c[0],yb,c[1],b[0],0,b[1],a[0],0,a[1],d[0],yb,d[1],c[0],yb,c[1]);
     // closed vertical sides within the abutment's own footprint (they used to flare out as triangular fins over the ramps beside it)
-    for(const[p0,p1]of[[a,d],[b,c]]){const p2=M(v*.56,p0===a?-W-.02:W+.02);pos.push(p0[0],0,p0[1],p1[0],yb,p1[1],p2[0],0,p2[1],p0[0],0,p0[1],p2[0],0,p2[1],p1[0],yb,p1[1]);}
+    // its sides are full-height wing walls (vertical, in line with the deck edge) from the toe of the slope back to the bearing
+    // shelf: a solid end, never a triangular wedge with a gap behind it where the slope shows through
+    for(const[p0,p1]of[[a,d],[b,c]]){const p2=M(v*.56,p0===a?-Wa:Wa),p3=M(v*.462,p0===a?-Wa:Wa);pos.push(p3[0],0,p3[1],p1[0],yb,p1[1],p2[0],0,p2[1],p3[0],0,p3[1],p2[0],0,p2[1],p1[0],yb,p1[1],
+      p3[0],0,p3[1],p3[0],yb,p3[1],p1[0],yb,p1[1],p3[0],0,p3[1],p1[0],yb,p1[1],p3[0],yb,p3[1]);}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pos),3));g.computeVertexNormals();D(g,0xb4aea3);
-    dk(v*.5-v*.06,v*.5+v*.02,-W,W,yb-.018,.018,0xa39d92);}
+    dk(v*.5-v*.06,v*.5+v*.02,-Wa,Wa,yb-.018,.018,0xa39d92);
+    // highway over highway on a cloverleaf: the loop ramps' walls stop at the tile edge a few metres out from the abutment;
+    // a return wall along that edge closes the opening between them (no hole into the fill beside the abutment)
+    if(bigJ&&hhJ(J))for(const sg of[-1,1]){const A=M(v*.5,sg*Wa),B=M(v*.5,sg*(Wa+.14)),pr=[A[0],0,A[1],B[0],0,B[1],B[0],.15,B[1],A[0],0,A[1],B[0],.15,B[1],A[0],yb,A[1]];
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pr.concat([pr[0],pr[1],pr[2],pr[12],pr[13],pr[14],pr[9],pr[10],pr[11],pr[0],pr[1],pr[2],pr[15],pr[16],pr[17],pr[12],pr[13],pr[14]])),3));g.computeVertexNormals();D(g,0xb4aea3);}}
   // girder lines under the deck
   for(const k of[-.6,-.2,.2,.6])dk(-.5,.5,k*W-.012,k*W+.012,y-.075,.025,0xa9a398);
   // a highway with a median gets a pier in it, as real overpasses do (two spans instead of one long one): slim columns on the
@@ -3162,7 +3211,10 @@ function partsMeshes(out,parent){const list=[];
   if(out.road&&out.road.length&&roadBatchMat.map&&RCOL.asp===0xffffff){out.paint=out.road.filter(e=>e[1]!==RCOL.asp&&e[1]!==RCOL.hasp);out.road=out.road.filter(e=>e[1]===RCOL.asp||e[1]===RCOL.hasp);add('paint',paintRoadMat,false);}
   add('road',roadBatchMat,false);add('zone',zoneOvMat,false);add('bdet',bDetMat,true);add('cab',bDetMat,false);add('tunc',tunCeilMat,false);
   return list;}
-function markDirty(t){hillDirty=true;railHV++;const c=chunks[Math.floor(t.z/CH)*NC+Math.floor(t.x/CH)];if(c)c.dirty=true;}
+// a tile on the edge of its chunk also marks the chunk next to it: a road tile there draws its verge from this tile (paved
+// in front of a building), so it has to be rebuilt too or a strip of ground would stay between the road and the building
+function markDirty(t){hillMark(t.x,t.z);railHV++;const cx=Math.floor(t.x/CH),cz=Math.floor(t.z/CH),fx=t.x-cx*CH,fz=t.z-cz*CH;
+  for(let dz=(fz===0?-1:0);dz<=(fz===CH-1?1:0);dz++)for(let dx=(fx===0?-1:0);dx<=(fx===CH-1?1:0);dx++){const X=cx+dx,Z=cz+dz;if(X<0||Z<0||X>=NC||Z>=NC)continue;const c=chunks[Z*NC+X];if(c)c.dirty=true;}}
 function rebuildChunk(ci){
   if(!G)return;const C=chunks[ci];C.dirty=false;for(const m of C.meshes){scene.remove(m);m.geometry.dispose();}C.meshes=[];const cx=ci%NC,cz=Math.floor(ci/NC),out={res:[],brk:[],glass:[],ind:[],det:[],lit:[],kwin:[],road:[],zone:[],bdet:[],tunc:[]};
   for(let z=cz*CH;z<Math.min(N,cz*CH+CH);z++)for(let x=cx*CH;x<Math.min(N,cx*CH+CH);x++){const t=T(x,z),o=objs[key(t)];
@@ -3180,7 +3232,7 @@ function rebuildChunk(ci){
   C.meshes=partsMeshes(out,scene);
 }
 function disposeGroup(g){g.traverse(m=>{if(m.geometry&&m.geometry!==boxGeo&&m.geometry!==cylGeo&&m.geometry!==roofGeo&&m.geometry!==tileGeo)m.geometry.dispose();});}
-function flushChunks(max){let n=0;if(hillDirty&&G&&performance.now()-hillT>250)buildHills();if(G&&distLabelsDirty)distLabels();if(G&&G._elD)elevProfile();if(outDirty&&G)buildOutside();if(shoreDirty&&G&&shoreG)buildShore();if(holesDirty&&G&&!chunks.some(c=>c.dirty))gsHoles();if(chunks.some(c=>c.dirty))refreshTaps();// nearest the camera first, so the view fills in at once and the far land follows
+function flushChunks(max){let n=0;if(hillDirty&&G&&performance.now()-hillT>250)buildHills();else if(hillBox&&G&&performance.now()-hillT>250)hillPatch();if(G&&distLabelsDirty)distLabels();if(G&&G._elD)elevProfile();if(outDirty&&G)buildOutside();if(shoreDirty&&G&&shoreG)buildShore();if(holesDirty&&G&&!chunks.some(c=>c.dirty))gsHoles();if(chunks.some(c=>c.dirty))refreshTaps();// nearest the camera first, so the view fills in at once and the far land follows
   const dl=[];for(let i=0;i<chunks.length;i++)if(chunks[i].dirty)dl.push(i);if(!dl.length)return;
   if(dl.length>max){const ct=cam.tx+N/2-.5,cz=cam.tz+N/2-.5,d=i=>{const x=(i%NC+.5)*CH-ct,z=(Math.floor(i/NC)+.5)*CH-cz;return x*x+z*z;};dl.sort((a,b)=>d(a)-d(b));}
   for(let k=0;k<dl.length&&n<max;k++){rebuildChunk(dl[k]);n++;}}
@@ -5486,7 +5538,8 @@ function roundPath(a,prev,b,p,off){const cx=wx(a.x),cz=wx(a.z),ux=Math.sign(a.x-
   const l=Math.hypot(_pp.tx,_pp.tz)||1;_pp.tx/=l;_pp.tz/=l;return _pp;}
 // road surface height: bridges over water, and ramps on the land tiles leading onto them
 function surfY(t,x,z){if(_ppH!=null)return .012+_ppH;if(t.cv&&_cvS&&_cvS[0]===G.curves[t.cv])return .012+curveH(_cvS[0],_cvS[1]);const d=t._ramp;if(!d)return .012;return .012+rampAt(t,x,z);}
-function rampRail(t){return t.rt==='h'&&[[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]].some(([a,b])=>{const q=T(t.x+a,t.z+b);return q&&q.ix==='ichg'&&ichgInfo(q)&&(Math.abs(a)<2&&Math.abs(b)<2||T(t.x+a/2,t.z+b/2).rt==='h');});}
+// (on the interchange tile itself the bridge abutments stand where the rail would be: no rail poking out of their faces)
+function rampRail(t){if(t.ix==='ichg')return true;return t.rt==='h'&&[[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]].some(([a,b])=>{const q=T(t.x+a,t.z+b);return q&&q.ix==='ichg'&&ichgInfo(q)&&(Math.abs(a)<2&&Math.abs(b)<2||T(t.x+a/2,t.z+b/2).rt==='h');});}
 function rampAt(t,x,z){const d=t._ramp;if(!d)return 0;if(d[5]==='el'){const u=clamp((x-wx(t.x))*d[0]+(z-wx(t.z))*d[1]+.5,0,1);return(1-u)*(1-u)*d[2]+2*u*(1-u)*d[6]+u*u*d[3];}const h0=d[2]??0,h1=d[3]??.13;return h0+(h1-h0)*clamp((x-wx(t.x))*d[0]+(z-wx(t.z))*d[1]+.5,0,1);}
 // shared stop logic for vehicles, cyclists and pedestrians at signals
 function signalStop(o,step,pStop,cautious){
@@ -6899,7 +6952,9 @@ const rgAsp=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.85,tran
   rgWalk=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9,transparent:true,opacity:.86,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-6}),
   rgEdge=new THREE.MeshBasicMaterial({color:0x7fd3ff,transparent:true,opacity:.75,depthWrite:false,blending:THREE.AdditiveBlending});
 let rgLast=null;function roadGhost(list,bad,hover){for(const c of rgGroup.children)c.geometry.dispose();rgGroup.clear();rgLast=list&&list.length?[list,bad,hover]:null;roadGuide(list&&list.length?list:null,hover,bad);if(!list||!list.length)return;
-  rgAsp.map=roadBatchMat.map;rgWalk.map=walkMat.map;rgAsp.needsUpdate=rgWalk.needsUpdate=true;
+  // the textures are set once (and again only if they change): flagging the materials for an update on every mouse move made
+  // the renderer rebuild their shader programs each time, which is what made dragging a road slow
+  if(rgAsp.map!==roadBatchMat.map||rgWalk.map!==walkMat.map){rgAsp.map=roadBatchMat.map;rgWalk.map=walkMat.map;rgAsp.needsUpdate=rgWalk.needsUpdate=true;}
   const tint=bad?0xff8a80:0xffffff;rgAsp.color.set(tint);rgWalk.color.set(tint);rgEdge.color.set(bad?0xff6b6b:0x7fd3ff);rgAsp.opacity=rgWalk.opacity=hover?.8:.96;
   const rt=ROADTOOL[tool]||'s',r=RT[rt],hw=rt==='h',sw=hw?0:r.sw,C=r.cw,A=[],W=[],M=[],E=[],a=list[0],b=list[list.length-1],ew=a.x!==b.x||(a===b);
   const set=new Set(list.map(key));
@@ -7095,7 +7150,8 @@ function xOK(t,k){if(k==='junction'&&ixOpt==='ichc')return !!t&&ixOf(t)!=='ichc'
   if(k==='busstop')return !t.bs&&!t.xo&&!t.xw&&xStraight(t)&&roadGeo(t).sw>.06;
   if(k==='xwalk')return !t.xw&&!t.xo&&!t.bs&&(xStraight(t)||roadNeighbors(t).length>=3);return !t.xo&&!t.xw&&!t.bs&&xStraight(t);}
 function spend(c){if(G.mode==='sandbox')return true;if(G.money<c){toast('Not enough money');Snd.play('error');return false;}G.money-=c;return true;}
-function commit(list){
+function commit(list){tapHold++;try{return commit0(list);}finally{tapHold--;if(!tapHold&&tapPend)refreshTaps();}}
+function commit0(list){
   list=list.filter(Boolean);const out=list.length;list=list.filter(owned);if(out&&!list.length){landHint();return;}if(!list.length)return;
   if(tool==='railcurve'){const why=placeRailCurve(list[0],list[list.length-1]);if(why){toast(why);Snd.play('error');return;}dirty=true;Snd.play('road');toast('Curved railway built');updateHUD();return;}
   if(NETCOST[tool]){const l=netFilter(list);if(!l.length){toast(tool==='tram'?'Tram tracks go on streets and boulevards at ground level (not on avenues, highways or elevated roads)':tool==='tstop'?'Tram stops go on a straight stretch of tram track':tool==='buslane'?'Bus lanes go on roads':tool==='xwalk'?'Crosswalks go on straight streets or junctions with sidewalks':tool==='busstop'?'Bus stops go on straight streets with sidewalks':tool==='mstop'?'Metro stops go on a straight stretch of metro line':tool==='toll'?'Tap a straight piece of highway':tool==='junction'?((()=>{const q=list.find(t=>t&&isJn(t));return q&&(IXV_BY[ixOpt]||ixOpt==='ichg')&&ixNear(q);})()?'Too close to another interchange: keep at least 4 tiles between them along the highway':ixOpt==='stack'||ixOpt==='turbine'||ixOpt==='trumpet'?bigIxWhy(list.find(t=>t&&isJn(t))||list[0],ixOpt):ixOpt==='ichc'?'Tap where a highway crosses or meets a street, avenue or boulevard (no extra land needed: the turning ramps fly over the junction)':(ixOpt==='clov'||ixOpt==='parclo')?(ixOpt==='parclo'&&list[0]&&hhJ(list[0])?'Where two highways cross use the cloverleaf: a parclo has crossings at grade, which a highway cannot have':'A cloverleaf or parclo needs a full crossing (road on both sides of the highway, or a second highway), two straight tiles on every arm, and a clear 5×5 block of land around the junction for its loops and ramps'):(ixOpt==='ichg'||IXV_BY[ixOpt])?(list[0]&&isJn(list[0])&&hhJ(list[0])?'Where two expressways meet use a cloverleaf, trumpet, stack or turbine: this interchange has traffic lights or stop lines on its ramps, which an expressway-to-expressway link cannot have':'Tap where an expressway crosses or meets a street, avenue or boulevard (the corner land and the tiles two along the expressway on each side must be clear for the ramps)'):ixOpt==='round'?'Roundabouts go on junctions of streets, avenues or boulevards (not highways or bridges)':(ixOpt==='slip'||ixOpt==='rbig')?ixWhy(list[0]):'Tap a junction where three or four roads meet'):tool==='roadsign'?(sgOpt==='stop'||sgOpt==='yield'?'Stop and yield signs go on a straight street right next to a junction':'Signs go on straight road tiles'):tool==='roadmark'?'Markings go on straight road tiles':XTOOLS.has(tool)?'Footbridges and underpasses go on straight streets with sidewalks':'Blocked here');Snd.play('error');return;}if(!spend(l.length*NETCOST[tool]))return;
@@ -9434,7 +9490,7 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
 G=null;
 showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
-window.MB={VT:VTYPES,navReset:c=>navReset(c),conP:(J,X,Y,o)=>conPath(J,X,Y,o),rtOf:t=>rtOf(t),RB:()=>[RB_R,RB_W],cam3:()=>camera,mcarDbg:k=>{const P=mcarP(k,()=>null);return P.det.map(([g,c])=>c.toString(16)+":"+g.attributes.position.count).join(" ");},xg:(x,z)=>{xgK="";xGhost([T(x,z)]);let n=0,gs=0;if(xgG)xgG.traverse(o=>{if(o.isMesh){n++;if(o.material.map&&o.material.map.isCanvasTexture)gs++;}});return n+" "+gs;},gsU:()=>{try{gsDirty=true;gsUpdate();return gsGrp.children.length+" "+G.tiles.filter(t=>t.gs).length;}catch(e){return e.stack}},sgOpt:k=>{sgOpt=k;},gsPut:(x,z,k)=>{const o=sgOpt;sgOpt=k;sgApply(T(x,z));sgOpt=o;},gsOK:(x,z,k)=>gsInfo(T(x,z),k),dbgPath:(a,prev,b,p,off,car)=>{_pcar=car||null;const r=pathAt(a,prev,b,p,off);const h=_ppH;_pcar=null;_ppH=null;return [r.x,r.z,h,ihH(a,prev)];},matTest:on=>{bSurfU.on.value=on?1:0;if(!MB._rm)MB._rm=[roofMat.map,roofMat.normalMap];roofMat.map=on?MB._rm[0]:roofTex;roofMat.normalMap=on?MB._rm[1]:null;roofMat.needsUpdate=true;},dis:()=>Disaster,snd:()=>Snd,scene:()=>scene,flow:()=>flowData(),setOv:i=>{ovI=i;updateOverlay();},setTool:k=>{tool=k;},rguide:(x0,z0,x1,z1,hover)=>{tool='road';const l=hover?[T(x0,z0)]:dragTiles(T(x0,z0),T(x1,z1));showHL(l,0x3ddc84,!!hover);return l.length;},covAt:(x,z)=>cov&&cov[z*N+x],carStep:(n,dt,cb)=>{for(let i=0;i<n;i++){updateCars(dt);if(cb)cb(i);}},rwClear:()=>{for(const w of roadWorks)w.t=Math.max(w.t,w.life);},pth:(a,pr,b,p,o)=>{pathAt(a,pr,b,p,o);return _ppH;},pthP:(a,pr,b,p,o)=>{const r=pathAt(a,pr,b,p,o);return r?[r.x,r.z,_ppH,r.tx,r.tz]:null;},cars:()=>cars,ixp:(a,pr,b,p,o)=>{ichgPath(a,pr,b,p,o);return _ppH;},ems:()=>Disaster.ems,consDone:()=>{for(const k in objs){const o=objs[k];if(o&&o.site)try{consStep(o,1e4);}catch(e){}}},furn:()=>({F:furnM,wx,up:furnUpdate,hi:hiGfx,rg:roadGeo,rm:roadMask}),get stats(){return stats},bTris:(z,lv,sx,sz,lux)=>{const b=sx?newZoned(z,lv,lux?1:0,sx,sz,0):Object.assign({zone:z,level:lv,rot:0,seed:5},defaultBuilding(z,lv));const P=buildingParts(b);let n=0;for(const k in P)for(const e of P[k]||[]){const g=e[0]||e;if(g&&g.attributes)n+=(g.index?g.index.count:g.attributes.position.count)/3;}return Math.round(n);},sceneTris:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.geometry&&m.geometry.attributes.position)v+=(m.geometry.index?m.geometry.index.count:m.geometry.attributes.position.count)/3*(m.isInstancedMesh?m.count:1);});return Math.round(v);},pedAudit:()=>{const out=[];for(const o of peds){if(!o.shown||!o.a||!o.pos||o.kind==='bike'||o.kind==='scoot'||o.xg||o.door)continue;const t=T(Math.floor(o.pos.x+N/2),Math.floor(o.pos.z+N/2));if(!t||!t.road||t.xw||t.xo)continue;const g=roadGeo(t),lx=Math.abs(o.pos.x-wx(t.x)),lz=Math.abs(o.pos.z-wx(t.z)),m=roadMask(t);
+window.MB={VT:VTYPES,pick:(px,py)=>{const rc=new THREE.Raycaster();rc.setFromCamera(new THREE.Vector2(px/innerWidth*2-1,-(py/innerHeight)*2+1),camera);const h=rc.intersectObjects(scene.children,true).filter(o=>o.object.visible&&o.object.isMesh)[0];if(!h)return null;const f=h.face,c=h.object.geometry.attributes.color;let col=null;if(c&&f){col=[c.getX(f.a),c.getY(f.a),c.getZ(f.a)].map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('');}return {x:+h.point.x.toFixed(3),y:+h.point.y.toFixed(3),z:+h.point.z.toFixed(3),col,n:f?[+f.normal.x.toFixed(2),+f.normal.y.toFixed(2),+f.normal.z.toFixed(2)]:null};},hillCheck:()=>{flushChunks(0);if(hillBox)hillPatch();const a=HH.slice(),d=HD.slice();hillDirty=true;buildHills();let m=0,md=0;for(let k=0;k<a.length;k++)m=Math.max(m,Math.abs(a[k]-HH[k]));for(let k=0;k<d.length;k++)md=Math.max(md,Math.abs(d[k]-HD[k]));let mx=0;for(const v of HH)mx=Math.max(mx,v);return [m,md,mx];},rinfo:()=>({prog:renderer.info.programs.length,calls:renderer.info.render.calls,tri:renderer.info.render.triangles,geo:renderer.info.memory.geometries,tex:renderer.info.memory.textures}),navReset:c=>navReset(c),conP:(J,X,Y,o)=>conPath(J,X,Y,o),rtOf:t=>rtOf(t),RB:()=>[RB_R,RB_W],cam3:()=>camera,mcarDbg:k=>{const P=mcarP(k,()=>null);return P.det.map(([g,c])=>c.toString(16)+":"+g.attributes.position.count).join(" ");},xg:(x,z)=>{xgK="";xGhost([T(x,z)]);let n=0,gs=0;if(xgG)xgG.traverse(o=>{if(o.isMesh){n++;if(o.material.map&&o.material.map.isCanvasTexture)gs++;}});return n+" "+gs;},gsU:()=>{try{gsDirty=true;gsUpdate();return gsGrp.children.length+" "+G.tiles.filter(t=>t.gs).length;}catch(e){return e.stack}},sgOpt:k=>{sgOpt=k;},gsPut:(x,z,k)=>{const o=sgOpt;sgOpt=k;sgApply(T(x,z));sgOpt=o;},gsOK:(x,z,k)=>gsInfo(T(x,z),k),dbgPath:(a,prev,b,p,off,car)=>{_pcar=car||null;const r=pathAt(a,prev,b,p,off);const h=_ppH;_pcar=null;_ppH=null;return [r.x,r.z,h,ihH(a,prev)];},matTest:on=>{bSurfU.on.value=on?1:0;if(!MB._rm)MB._rm=[roofMat.map,roofMat.normalMap];roofMat.map=on?MB._rm[0]:roofTex;roofMat.normalMap=on?MB._rm[1]:null;roofMat.needsUpdate=true;},dis:()=>Disaster,snd:()=>Snd,scene:()=>scene,flow:()=>flowData(),setOv:i=>{ovI=i;updateOverlay();},setTool:k=>{tool=k;},rguide:(x0,z0,x1,z1,hover)=>{tool='road';const l=hover?[T(x0,z0)]:dragTiles(T(x0,z0),T(x1,z1));showHL(l,0x3ddc84,!!hover);return l.length;},covAt:(x,z)=>cov&&cov[z*N+x],carStep:(n,dt,cb)=>{for(let i=0;i<n;i++){updateCars(dt);if(cb)cb(i);}},rwClear:()=>{for(const w of roadWorks)w.t=Math.max(w.t,w.life);},pth:(a,pr,b,p,o)=>{pathAt(a,pr,b,p,o);return _ppH;},pthP:(a,pr,b,p,o)=>{const r=pathAt(a,pr,b,p,o);return r?[r.x,r.z,_ppH,r.tx,r.tz]:null;},cars:()=>cars,ixp:(a,pr,b,p,o)=>{ichgPath(a,pr,b,p,o);return _ppH;},ems:()=>Disaster.ems,consDone:()=>{for(const k in objs){const o=objs[k];if(o&&o.site)try{consStep(o,1e4);}catch(e){}}},furn:()=>({F:furnM,wx,up:furnUpdate,hi:hiGfx,rg:roadGeo,rm:roadMask}),get stats(){return stats},bTris:(z,lv,sx,sz,lux)=>{const b=sx?newZoned(z,lv,lux?1:0,sx,sz,0):Object.assign({zone:z,level:lv,rot:0,seed:5},defaultBuilding(z,lv));const P=buildingParts(b);let n=0;for(const k in P)for(const e of P[k]||[]){const g=e[0]||e;if(g&&g.attributes)n+=(g.index?g.index.count:g.attributes.position.count)/3;}return Math.round(n);},sceneTris:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.geometry&&m.geometry.attributes.position)v+=(m.geometry.index?m.geometry.index.count:m.geometry.attributes.position.count)/3*(m.isInstancedMesh?m.count:1);});return Math.round(v);},pedAudit:()=>{const out=[];for(const o of peds){if(!o.shown||!o.a||!o.pos||o.kind==='bike'||o.kind==='scoot'||o.xg||o.door)continue;const t=T(Math.floor(o.pos.x+N/2),Math.floor(o.pos.z+N/2));if(!t||!t.road||t.xw||t.xo)continue;const g=roadGeo(t),lx=Math.abs(o.pos.x-wx(t.x)),lz=Math.abs(o.pos.z-wx(t.z)),m=roadMask(t);
   const sx=o.pos.x-wx(t.x),sz=o.pos.z-wx(t.z),C=g.C-.01,inC=(m===5?lx<C:m===10?lz<C:(lx<C&&lz<C)||(lx<C&&((m&1&&sz<-C)||(m&4&&sz>C)))||(lz<C&&((m&8&&sx<-C)||(m&2&&sx>C))));if(inC)out.push([o.kind,t.x,t.z,t.ix||'',roadNeighbors(t).length,+lx.toFixed(3),+lz.toFixed(3),o.offC==null?'noOff':'off',o.prev&&[o.prev.x,o.prev.z],o.a&&[o.a.x,o.a.z],o.b&&[o.b.x,o.b.z],+o.p.toFixed(2),o.xc?1:0,o.dst?1:0]);}return out;},get sp(){return SpCtl},zoneVerts:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.material===zoneOvMat&&m.visible)v+=m.geometry.attributes.position.count;});return v;},undo:()=>undoDemolish(),idle:()=>{setTool('view','view');bmenu.classList.remove('open');clearPreview();},finishAll:()=>{for(const t of G.tiles)if(t.b&&t.ref==null){delete t.b.uc;rebuild(t);}},cam:()=>cam,focus:(x,z,d)=>{const t=T(x,z);focusOn(t);if(d)cam.dist=d;},get peds(){return peds},tickN:n=>{for(let i=0;i<n;i++)tick();return stats.pop;},forest:()=>JSON.stringify([FOREST.length,Object.fromEntries(Object.entries(forestK).map(([k,m])=>[k,m.count])),OUTC.size]),saveNow:()=>{save();return (localStorage.getItem("metrob")||"").length;},outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
 }
