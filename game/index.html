@@ -1325,7 +1325,7 @@ function roadMask(t){if(t._mOv!=null)return t._mOv;let m=0;[[0,-1],[1,0],[0,1],[
   // a road that runs off the edge of the map carries on outside: draw it straight through, not as a dead end
   if(t.road&&(t.x===0||t.z===0||t.x===N-1||t.z===N-1))[[0,-1],[1,0],[0,1],[-1,0]].forEach(([dx,dz],i)=>{if(!T(t.x+dx,t.z+dz)&&(m&(1<<((i+2)%4))))m|=1<<i;});return m;}
 function drawTile(t){markDirty(t);setTree(t);if(G&&!t.water&&(t.z>=seaZ(t.x)-4||[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>{const q=T(t.x+a,t.z+b);return q&&q.water;})))shoreDirty=true;}
-function redrawAround(t){snDirty=true;if(G){G._elD=true;holesDirty=true;if(t.x<=1||t.z<=1||t.x>=N-2||t.z>=N-2)outDirty=true;}refreshTaps();lampsDirty=true;tlDirty=true;[[0,0],[0,-1],[1,0],[0,1],[-1,0]].forEach(([dx,dz])=>{const n=T(t.x+dx,t.z+dz);if(n)drawTile(n);});}
+function redrawAround(t){snDirty=true;if(G){G._elD=true;holesDirty=true;if(t.x<=1||t.z<=1||t.x>=N-2||t.z>=N-2)outDirty=true;}refreshTaps();lampsDirty=true;tlDirty=true;[[0,0],[0,-1],[1,0],[0,1],[-1,0]].forEach(([dx,dz])=>{const n=T(t.x+dx,t.z+dz);if(n)drawTile(n);});/* a road changed beside a junction: its driving lines are worked out again */for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const n=T(t.x+dx,t.z+dz);if(n&&n.ix)ixPathsClear(n);}}
 
 /* ---------- building textures & materials (shared, one per wall type) ---------- */
 const winMats = [];
@@ -2472,19 +2472,38 @@ const _dbC={};
 function dbPath(J,X,Y,o){const I=ichgInfo(J);if(!I)return null;const ck=key(J)+'|'+key(X)+'|'+key(Y)+'|'+Math.abs(o).toFixed(3);if(_dbC[ck])return _dbC[ck];
   const cx=wx(J.x),cz=wx(J.z),a=I.hx===1?[0,1]:[1,0],hX=(x,z)=>diaH(Math.abs((x-cx)*a[0]+(z-cz)*a[1])),sideOf=t=>Math.sign((t.x-J.x)*a[0]+(t.z-J.z)*a[1]),Cen=s=>[cx+a[0]*s*DIA_T,cz+a[1]*s*DIA_T];
   const P=[],pt=(x,z,h)=>P.push([x,z,h==null?hX(x,z):h]),o2=Math.min(Math.abs(o),.2),eD=DB_R+.2;
-  const ring=(s,vin,vout)=>{const C=Cen(s),ti=Math.atan2(vin[1],vin[0]),to=Math.atan2(vout[1],vout[0]);let dl=ti-to;while(dl<=.7)dl+=2*Math.PI;const ri=rgt([-vin[0],-vin[1]]);
-    pt(C[0]+vin[0]*(DB_R+.16)+ri[0]*.04,C[1]+vin[1]*(DB_R+.16)+ri[1]*.04);const a0=ti-.5,a1=ti-dl+.5,n=Math.max(2,Math.ceil((a0-a1)/.3));for(let i=0;i<=n;i++){const an=a0+(a1-a0)*i/n;pt(C[0]+Math.cos(an)*DB_R,C[1]+Math.sin(an)*DB_R);}
-    const ro=rgt(vout);pt(C[0]+vout[0]*(DB_R+.16)+ro[0]*.04,C[1]+vout[1]*(DB_R+.16)+ro[1]*.04);};
-  const arm=(s,inn)=>{const v=[a[0]*s,a[1]*s],r=inn?rgt([-v[0],-v[1]]):rgt(v),x=cx+v[0]*1.5+r[0]*o2,z=cz+v[1]*1.5+r[1]*o2;pt(x,z,diaH(1.5));};
-  const ramp=(D,s,on)=>{const R2=[a[0]*s,a[1]*s];let L=diaOff(clamp(Math.abs(o),.1,.6),eD,diaH(DIA_T));if(on)L=L.map(([d,r,h])=>[-d,r,h]).reverse();else L=[L[0]].concat(L.slice(1).filter(q=>q[0]>-1.2));/* from the lane the car is in, easing onto the ramp */const W=L.map(([d,r,h])=>[cx+D[0]*d+R2[0]*r,cz+D[1]*d+R2[1]*r,h]);return on?W.slice(1):W.slice(0,-1);};
+  // arms from the crossing road meet the ring right at the tile edge (ring centre DIA_T from the junction centre, DB_R from
+  // the edge), so the arm lane joins and leaves the ring on a true fillet: a circle tangent to both the lane line and the ring.
+  // That needs the lane a little off the centre line (lA); an inner-lane car drifts out to it before the tile edge
+  const Cc=roadGeo(I.X[0]).C,gap=1.5-DIA_T,lA=Math.max(.03,Math.min(Math.max(o2,.17),Cc-.03)),rho=clamp(.85*(gap*gap-DB_R*DB_R+lA*lA)/(2*(DB_R-lA)),.02,.5)/* the largest fillet that still meets the lane on this tile */;
+  // fillet between a straight approach (direction v from the ring centre, lateral l to the driver's right) and the ring
+  const fil=(C,v,rs,inn,l,rh)=>{const xc=Math.sqrt(Math.max(0,(DB_R+rh)**2-(l+rh)**2)),F=[C[0]+v[0]*xc+rs[0]*(l+rh),C[1]+v[1]*xc+rs[1]*(l+rh)],
+      R=[C[0]+(F[0]-C[0])*DB_R/(DB_R+rh),C[1]+(F[1]-C[1])*DB_R/(DB_R+rh)],Lp=[F[0]-rs[0]*rh,F[1]-rs[1]*rh];
+      let b0=Math.atan2(Lp[1]-F[1],Lp[0]-F[0]),b1=Math.atan2(R[1]-F[1],R[0]-F[0]),db=Math.atan2(Math.sin(b1-b0),Math.cos(b1-b0)),q=[];
+      for(let k=0;k<=6;k++){const an=b0+db*k/6;q.push([F[0]+Math.cos(an)*rh,F[1]+Math.sin(an)*rh]);}if(!inn)q.reverse();return{q,ang:Math.atan2(R[1]-C[1],R[0]-C[0]),Lp};};
+  // a ramp meets the ring with room to spare: fillet radius from where its approach line starts (DB_R+.16 out, .04 to the right)
+  const rhoR=(.42*.42-DB_R*DB_R+.04*.04)/(2*(DB_R-.04));
+  const near=(x,ref)=>{while(x>ref+Math.PI)x-=2*Math.PI;while(x<ref-Math.PI)x+=2*Math.PI;return x;};
+  const ring=(s,vin,vout)=>{const C=Cen(s),ti=Math.atan2(vin[1],vin[0]),to=Math.atan2(vout[1],vout[0]);let dl=ti-to;while(dl<=.7)dl+=2*Math.PI;const ri=rgt([-vin[0],-vin[1]]),ro=rgt(vout);
+    const far=v=>Math.abs((C[0]+v[0]*(DB_R+.16)-cx)*a[0]+(C[1]+v[1]*(DB_R+.16)-cz)*a[1])>1.44,fi=far(vin),fo=far(vout);
+    const Fi=fi?fil(C,vin,ri,true,lA,rho):fil(C,vin,ri,true,.04,rhoR),Fo=fo?fil(C,vout,ro,false,lA,rho):fil(C,vout,ro,false,.04,rhoR);
+    let a0=near(Fi.ang,ti-.5),a1=near(Fo.ang,ti-dl+.5);
+    if(a0-a1<.05){// a quick right turn: the two fillets would overlap, so the car takes one smooth curve from lane to lane instead
+      const m=(A,dA,B,dB)=>{const den=dA[0]*dB[1]-dA[1]*dB[0];if(Math.abs(den)<1e-6)return null;const t=((B[0]-A[0])*dB[1]-(B[1]-A[1])*dB[0])/den;return[A[0]+dA[0]*t,A[1]+dA[1]*t];},
+        A=Fi.Lp,B=Fo.Lp,K=m(A,[-vin[0],-vin[1]],B,vout);if(K){for(let k=0;k<=12;k++){const t=k/12,u=1-t;pt(u*u*A[0]+2*u*t*K[0]+t*t*B[0],u*u*A[1]+2*u*t*K[1]+t*t*B[1]);}return;}}
+    for(const q of Fi.q.slice(0,-1))pt(q[0],q[1]);
+    const n=Math.max(2,Math.ceil(Math.abs(a0-a1)/.15));for(let i=0;i<=n;i++){const an=a0+(a1-a0)*i/n;pt(C[0]+Math.cos(an)*DB_R,C[1]+Math.sin(an)*DB_R);}
+    for(const q of Fo.q.slice(1))pt(q[0],q[1]);};
+  const arm=(s,inn)=>{const v=[a[0]*s,a[1]*s],r=inn?rgt([-v[0],-v[1]]):rgt(v),x=cx+v[0]*1.5+r[0]*lA,z=cz+v[1]*1.5+r[1]*lA;pt(x,z,diaH(1.5));};
+  const ramp=(D,s,on)=>{const R2=[a[0]*s,a[1]*s];/* an on-ramp ends in the acceleration lane beside the highway (RL), as on the diamond; the merge happens along that lane on the next tiles, never as a sideways hop at the tile edge */let L=diaOff(on?RL:clamp(Math.abs(o),.1,.6),eD,diaH(DIA_T));if(on)L=L.map(([d,r,h])=>[-d,r,h]).reverse();else L=[L[0]].concat(L.slice(1).filter(q=>q[0]>-1.2));/* from the lane the car is in, easing onto the ramp */const W=L.map(([d,r,h])=>[cx+D[0]*d+R2[0]*r,cz+D[1]*d+R2[1]*r,h]);return on?W.slice(1):W.slice(0,-1);};
   const dirOf=t=>[t.x-J.x,t.z-J.z],sideR=D=>Math.sign(rgt(D)[0]*a[0]+rgt(D)[1]*a[1]);
   if(X.rt==='h'){const D=[J.x-X.x,J.z-X.z],s=sideR(D);P.push(...ramp(D,s,false));const sy=sideOf(Y);
     if(sy===s){ring(s,[-D[0],-D[1]],[a[0]*s,a[1]*s]);arm(s,false);}else{ring(s,[-D[0],-D[1]],[-a[0]*s,-a[1]*s]);ring(-s,[a[0]*s,a[1]*s],[-a[0]*s,-a[1]*s]);arm(-s,false);}}
   else{const sx=sideOf(X);arm(sx,true);
     if(Y.rt==='h'){const E=dirOf(Y),sE=sideR(E);if(sE===sx)ring(sx,[a[0]*sx,a[1]*sx],E);else{ring(sx,[a[0]*sx,a[1]*sx],[-a[0]*sx,-a[1]*sx]);ring(-sx,[a[0]*sx,a[1]*sx],E);}P.push(...ramp(E,sE,true));}
     else{ring(sx,[a[0]*sx,a[1]*sx],[-a[0]*sx,-a[1]*sx]);ring(-sx,[a[0]*sx,a[1]*sx],[-a[0]*sx,-a[1]*sx]);arm(-sx,false);}}
-  const pts=crSample(P,6),W=pts.map(p=>[p[0],p[1]]),H=pts.map(p=>Math.max(0,p[2])),S=[0];for(let i=1;i<W.length;i++)S.push(S[i-1]+Math.hypot(W[i][0]-W[i-1][0],W[i][1]-W[i-1][1]));
-  return _dbC[ck]={W,S,L:S[S.length-1],H,ox:o2,ex:X.rt==='h'};}
+  const pts=crSampleC(P,6),W=pts.map(p=>[p[0],p[1]]),H=pts.map(p=>Math.max(0,p[2])),S=[0];for(let i=1;i<W.length;i++)S.push(S[i-1]+Math.hypot(W[i][0]-W[i-1][0],W[i][1]-W[i-1][1]));
+  return _dbC[ck]={W,S,L:S[S.length-1],H,ox:o2,ex:X.rt==='h',oe:X.rt!=='h'&&Y.rt==='h'?RL:null};}
 const diaH=r=>ICH_H*clamp((2.5-Math.abs(r))/2,0,1);
 /* diamond ramp centre line in the ramp's frame (d along the highway, r to its right): it leaves the highway as a lane beside it
    (RL, after a deceleration lane drawn on the tiles before), eases outward on a long S and meets the crossing road square at its
@@ -2492,14 +2511,23 @@ const diaH=r=>ICH_H*clamp((2.5-Math.abs(r))/2,0,1);
 const RW=.16,RW0=.105,RWK=RW,AUXW=2*RW,/* ramps keep two lanes with a dashed lane line (the player's choice); RWK/AUXW kept as names for the ramp half-width and the speed-change lane */RL=.45+RW;// RW0: a ramp still running on a highway lane is one lane wide// ramp half-width: two cars side by side (about one highway carriageway less the shoulder)
 const diaOff=(oh,e,hT,TT=DIA_T)=>{const d0=-1.42,d1=-e-.14,P=[[-1.5,oh,0]];for(const f of[0,.18,.36,.54,.72,.88,1]){const q=f*f*(3-2*f);P.push([d0+(d1-d0)*f,RL+(TT-.01-RL)*q,hT*q]);}P.push([-e,TT,hT]);return P;};
 function crSample(P,k){const pts=[],n=P.length;for(let i=0;i<n-1;i++){const a=P[Math.max(0,i-1)],b0=P[i],c=P[i+1],d=P[Math.min(n-1,i+2)];for(let q=0;q<k;q++){const t=q/k,t2=t*t,t3=t2*t;pts.push(b0.map((_,j)=>.5*((2*b0[j])+(-a[j]+c[j])*t+(2*a[j]-5*b0[j]+4*c[j]-d[j])*t2+(-a[j]+3*b0[j]-3*c[j]+d[j])*t3)));}}pts.push(P[n-1].slice());return pts;}
+// smooth curve through control points: centripetal Catmull-Rom (knots spaced by the square root of the distance). Unlike the
+// uniform form it never loops, cusps or doubles back when neighbouring points are unevenly spaced, so a car on it never jinks
+function crSampleC(P,k){const pts=[],n=P.length,D=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]),ext=(a,b)=>a.map((v,j)=>2*v-b[j]);
+  for(let i=0;i<n-1;i++){const p1=P[i],p2=P[i+1];if(D(p1,p2)<1e-7){for(let q=0;q<k;q++)pts.push(p1.slice());continue;}
+    let p0=i>0?P[i-1]:ext(p1,p2),p3=i+2<n?P[i+2]:ext(p2,p1);if(D(p0,p1)<1e-7)p0=ext(p1,p2);if(D(p2,p3)<1e-7)p3=ext(p2,p1);
+    const t0=0,t1=t0+Math.sqrt(D(p0,p1)),t2=t1+Math.sqrt(D(p1,p2)),t3=t2+Math.sqrt(D(p2,p3)),L=(a,b,ta,tb,t)=>a.map((v,j)=>((tb-t)*v+(t-ta)*b[j])/(tb-ta));
+    for(let q=0;q<k;q++){const t=t1+(t2-t1)*q/k,A1=L(p0,p1,t0,t1,t),A2=L(p1,p2,t1,t2,t),A3=L(p2,p3,t2,t3,t),B1=L(A1,A2,t0,t2,t),B2=L(A2,A3,t1,t3,t);pts.push(L(B1,B2,t1,t2,t));}}
+  pts.push(P[n-1].slice());return pts;}
 function diaPath(J,X,Y,o){const I=ichgInfo(J);if(!I)return null;const xg=roadGeo(I.X[0]),Cc=xg.C,ox0=Math.max(.06,(rtOf(I.X[0]).lo||[.07])[0]),ck=key(J)+'|'+key(X)+'|'+key(Y)+'|'+Math.abs(o).toFixed(3)+(J.ixv||'');if(_diaC[ck])return _diaC[ck];
   const ex=X.rt==='h',ox=ex?ox0:Math.min(Math.abs(o),Cc-.05),H=ex?X:Y,dx0=ex?J.x-X.x:Y.x-J.x,dz0=ex?J.z-X.z:Y.z-J.z,rx=-dz0,rz=dx0,other=ex?Y:X,side=(other.x-J.x)*rx+(other.z-J.z)*rz>0?1:-1,oh=ex?clamp(Math.abs(o),.1,.6):RL,KL=isKL(J.ixv),TT=ixTT(J),hT=diaH(TT),e=Cc+.03,[t1,t2,t3]=KL?[.03,.09,.15]:[.04,.13,.22];
   // ramp on the right side of the highway direction: off-ramp behind the bridge, on-ramp after it
   let off=KL?diaOffK(oh,e,hT):diaOff(oh,e,hT,TT);/* a car leaving the highway eases from its lane onto the ramp over a third of a tile, not in one step */if(ex)off=[off[0]].concat(off.slice(1).filter(q=>q[0]>-1.2));const on=off.map(([d,r,h])=>[-d,r,h]).reverse();
-  let P;
-  if(ex)P=side>0?off.concat([[-ox-.1,TT+t1,diaH(TT+t1)],[-ox-.025,TT+t2,diaH(TT+t2)],[-ox,TT+t3,diaH(TT+t3)],[-ox,1.5,diaH(1.5)]])
+  // the turn into the ramp terminal eases out by at most the gap to the ramp edge, so a car in the outer lane never swings wide and back
+  const w1=Math.min(.1,Math.max(0,e-ox)*.6),w2=Math.min(.025,Math.max(0,e-ox)*.25);let P;
+  if(ex)P=side>0?off.concat([[-ox-w1,TT+t1,diaH(TT+t1)],[-ox-w2,TT+t2,diaH(TT+t2)],[-ox,TT+t3,diaH(TT+t3)],[-ox,1.5,diaH(1.5)]])
               :off.concat([[-e*.45,TT-.025,diaH(TT-.025)],[ox*.6,TT-.11,diaH(TT-.11)],[ox,TT-.22,diaH(TT-.22)],[ox,.5,ICH_H],[ox,0,ICH_H],[ox,-.5,ICH_H],[ox,-1.5,diaH(1.5)]]);
-  else P=side>0?[[ox,1.5,diaH(1.5)],[ox,TT+t3,diaH(TT+t3)],[ox+.025,TT+t2,diaH(TT+t2)],[ox+.1,TT+t1,diaH(TT+t1)]].concat(on)
+  else P=side>0?[[ox,1.5,diaH(1.5)],[ox,TT+t3,diaH(TT+t3)],[ox+w2,TT+t2,diaH(TT+t2)],[ox+w1,TT+t1,diaH(TT+t1)]].concat(on)
               :[[-ox,-1.5,diaH(1.5)],[-ox,-.5,ICH_H],[-ox,0,ICH_H],[-ox,.5,ICH_H],[-ox,TT-.22,diaH(TT-.22)],[-ox*.6,TT-.11,diaH(TT-.11)],[e*.45,TT-.025,diaH(TT-.025)]].concat(on);
   if(J.ixv==='s'&&side<0){// single point: the left turns sweep through the middle of the bridge in one wide arc
     const Rr=e+ox,arc=(c0,c1,a0,a1)=>{const o2=[];for(let k=1;k<8;k++){const a=a0+(a1-a0)*k/8;o2.push([c0+Rr*Math.sin(a),c1+Rr*Math.cos(a),ICH_H]);}return o2;};
@@ -2509,8 +2537,7 @@ function diaPath(J,X,Y,o){const I=ichgInfo(J);if(!I)return null;const xg=roadGeo
     const Rr=Math.max(.06,e-ox),q=(c0,c1,a0,a1,sg)=>{const o2=[];for(let k=1;k<6;k++){const a=a0+(a1-a0)*k/6;o2.push([c0+sg*Rr*Math.sin(a),c1+Rr*Math.cos(a)]);}return o2.map(([d,r])=>[d,r,diaH(r)]);};
     if(ex)P=off.concat(q(-e,TT-Rr,0,Math.PI/2,1),[[-ox,TT-Rr-.06,diaH(TT-Rr-.06)],[-ox,.5,ICH_H],[-ox,-.5,ICH_H],[-ox,-TT+.17,diaH(TT-.17)],[0,-TT,diaH(TT)],[ox,-TT-.17,diaH(TT+.17)],[ox,-1.5,diaH(1.5)]]);
     else P=[[-ox,-1.5,diaH(1.5)],[-ox,-TT-.17,diaH(TT+.17)],[0,-TT,diaH(TT)],[ox,-TT+.17,diaH(TT-.17)],[ox,-.5,ICH_H],[ox,.5,ICH_H],[ox,TT-Rr-.06,diaH(TT-Rr-.06)]].concat(q(e,TT-Rr,-Math.PI/2,0,1).map(([d,r,h])=>[d,r,h])).concat(on);}
-  const pts=[],n=P.length;for(let i=0;i<n-1;i++){const a=P[Math.max(0,i-1)],b0=P[i],c=P[i+1],d=P[Math.min(n-1,i+2)];for(let k=0;k<8;k++){const t=k/8,t2=t*t,t3=t2*t,cr=j=>.5*((2*b0[j])+(-a[j]+c[j])*t+(2*a[j]-5*b0[j]+4*c[j]-d[j])*t2+(-a[j]+3*b0[j]-3*c[j]+d[j])*t3);pts.push([cr(0),cr(1),cr(2)]);}}
-  pts.push(P[n-1]);const cx=wx(J.x),cz=wx(J.z),W=[],Hh=[],S=[0];for(const[d,r,h]of pts){W.push([cx+dx0*d+rx*r,cz+dz0*d+rz*r]);Hh.push(Math.abs(d)<=Cc+.005?diaH(r):Math.max(0,h));}
+  const pts=crSampleC(P,8);const cx=wx(J.x),cz=wx(J.z),W=[],Hh=[],S=[0];for(const[d,r,h]of pts){W.push([cx+dx0*d+rx*r,cz+dz0*d+rz*r]);Hh.push(Math.abs(d)<=Cc+.005?diaH(r):Math.max(0,h));}
   for(let i=1;i<W.length;i++)S.push(S[i-1]+Math.hypot(W[i][0]-W[i-1][0],W[i][1]-W[i-1][1]));
   return _diaC[ck]={W,S,L:S[S.length-1],H:Hh,ox,ex,side,oe:ex?null:RL};}
 /* cloverleaf (ixv 'k') and parclo ('p'): big, free-flowing layouts on 5x5 tiles. Paths run over five tiles (the tile before the
@@ -2534,17 +2561,29 @@ function klOuter(e){const P=[[-2.5,.345],[-2.35,.43],[-2.2,.535],[KL_DS,RL],[-1.
 // trumpet semi-direct ramp: off the highway a tile early, round the outside of the loop, then down onto the stem's far carriageway (lane ox)
 function trSemi(ox){const P=[[-2.5,.345],[-2.35,.43],[-2.2,.535],[KL_DS,RL],[-1.84,.66],[-1.76,.88],[-1.7,1.12],[-1.62,1.45],[-1.4,1.72],[-1.0,1.86],[-.62,1.84],[-.3,1.72],[-.07,1.5],[ox,1.22],[ox,.92],[ox,.62],[ox,.3]],k=6,pts=crSample(P,k);
   const iB=13*k;return klRise(pts,3*k,iB,diaH(pts[iB][1]));}
+// rounds the corners where two pieces of a driving line meet (a straight joining a curve at an angle, as at a ramp terminal):
+// every point is averaged with its neighbours within about a metre either way (Gaussian weights by distance along the line).
+// Straight runs and wide curves are unchanged; a sharp join becomes a turn a car can actually steer (radius of a few metres)
+function gaussP(P0,sg){if(P0.length<3)return P0;const S0=[0];for(let i=1;i<P0.length;i++)S0.push(S0[i-1]+Math.hypot(P0[i][0]-P0[i-1][0],P0[i][1]-P0[i-1][1]));
+  // even spacing first (about 25 cm), so the averaging weighs the line, not how densely it happened to be sampled
+  const L=S0[S0.length-1],m=Math.max(2,Math.ceil(L/.01)),P=[];let k=1;for(let q=0;q<=m;q++){const s=L*q/m;while(k<S0.length-1&&S0[k]<s)k++;const f=(s-S0[k-1])/Math.max(1e-9,S0[k]-S0[k-1]);P.push(P0[k-1].map((v,j)=>v+(P0[k][j]-v)*clamp(f,0,1)));}
+  const n=P.length,h=L/m,R=Math.ceil(3*sg/h),W=[];for(let d=-R;d<=R;d++)W.push(Math.exp(-((d*h)**2)/(2*sg*sg)));
+  // near the ends the window is mirrored through the end point, so the line still leaves and arrives on its lane, pointing along it
+  const at=(i,j)=>i<0?P[0].map((v,c)=>2*v-P[Math.min(n-1,-i)][c]):i>=n?P[n-1].map((v,c)=>2*v-P[Math.max(0,2*(n-1)-i)][c]):P[i][j];
+  const o=[P[0].slice()];for(let i=1;i<n-1;i++){const acc=P[i].map(()=>0);let wt=0;for(let d=-R;d<=R;d++){const ii=i+d,w=W[d+R];const q=ii<0||ii>=n?at(ii):P[ii];for(let c=0;c<acc.length;c++)acc[c]+=q[c]*w;wt+=w;}o.push(acc.map(v=>v/wt));}
+  o.push(P[n-1].slice());return o;}
 function klPath(J,X,Y,o){const I=ichgInfo(J);if(!I)return null;const ck=key(J)+'|'+key(X)+'|'+key(Y)+'|'+Math.abs(o).toFixed(3)+J.ixv;if(_klC[ck])return _klC[ck];
   const ex=ihH(J,X),dx0=ex?J.x-X.x:Y.x-J.x,dz0=ex?J.z-X.z:Y.z-J.z,rx=-dz0,rz=dx0,other=ex?Y:X,side=(other.x-J.x)*rx+(other.z-J.z)*rz>0?1:-1;
-  const Cc=roadGeo(I.X[0]).C,e=Cc+.03,lo=rtOf(I.X[0]).lo||[.085],oxL=lo[lo.length-1],ox=ex?lo[0]:Math.min(Math.abs(o),Cc-.05),P=[],line=(d0,r0,d1,r1,n)=>{for(let i=0;i<=n;i++){const f=i/n,d=d0+(d1-d0)*f,r=r0+(r1-r0)*f;P.push([d,r,diaH(Math.abs(d)<.6?r:0)]);}};
+  const Cc=roadGeo(I.X[0]).C,e=Cc+.03,lo=rtOf(I.X[0]).lo||[.085],oxL=lo[lo.length-1],ox=ex?lo[0]:Math.min(Math.abs(o),Cc-.05),/* the swing into the ramp terminal never goes wider than the terminal itself (outer lane) */kg=Math.max(0,e-.05-ox),kw1=Math.min(.1,kg*.7),kw2=Math.min(.03,kg*.25),P=[],line=(d0,r0,d1,r1,n)=>{for(let i=0;i<=n;i++){const f=i/n,d=d0+(d1-d0)*f,r=r0+(r1-r0)*f;P.push([d,r,diaH(Math.abs(d)<.6?r:0)]);}};
   const hwH=r=>0,road=(dd,r0,r1,n)=>{for(let i=0;i<=n;i++){const r=r0+(r1-r0)*i/n;P.push([dd,r,diaH(r)]);}},tail=L=>{for(const q of L)P.push(q);};
   if(ex){const oh=clamp(Math.abs(o),.1,.6);
     if(J.ixv==='t'&&side<0){tail(trSemi(ox).map(([d,r,h])=>d<-2.1?[d,r+(oh-.345)*(1-smo(clamp((d+2.5)/.4,0,1))),h]:[d,r,h]));road(ox,.15,-2.5,18);}
-    else if(side>0||J.ixv==='p'){const L=klOuter(e).map(([d,r,h])=>d<-2.1?[d,r+(oh-.345)*(1-smo(clamp((d+2.5)/.4,0,1))),h]:[d,r,h]);tail(L);const t2=crSample([[-e,TK],[-e+.05,TK]].concat(side>0?[[-ox-.1,TK+.03],[-ox-.03,TK+.12],[-ox,TK+.22],[-ox,2.5]]:[[-e*.45,TK-.025],[ox*.6,TK-.11],[ox,TK-.22],[ox,1.2],[ox,.5],[ox,-.5],[ox,-1.5],[ox,-2.5]]),6).slice(1);
+    else if(side>0||J.ixv==='p'){const L=klOuter(e).map(([d,r,h])=>d<-2.1?[d,r+(oh-.345)*(1-smo(clamp((d+2.5)/.4,0,1))),h]:[d,r,h]);tail(L);const t2=crSample([[-e,TK],[-e+.05,TK]].concat(side>0?[[-ox-kw1,TK+.03],[-ox-kw2,TK+.12],[-ox,TK+.22],[-ox,2.5]]:[[-e*.45,TK-.025],[ox*.6,TK-.11],[ox,TK-.22],[ox,1.2],[ox,.5],[ox,-.5],[ox,-1.5],[ox,-2.5]]),6).slice(1);
       const ofs=side>0?-ox:ox;tail(t2.map(([d,r])=>[d,r,diaH(r)]));P[P.length-1][0]=ofs;}
     else{for(let i=0;i<12;i++){const f=i/12;P.push([-2.5+2.7*f,oh+(.345-oh)*smo(f),0]);}tail(klLoop(oxL).slice(0,-1));road(oxL,-.15,-2.5,16);}}
-  else{if(side>0){const t1=crSample([[ox,2.5],[ox,TK+.22],[ox+.03,TK+.12],[ox+.1,TK+.03],[e-.05,TK],[e,TK]],6);tail(t1.map(([d,r])=>[d,r,diaH(r)]));tail(klOuter(e).map(([d,r,h])=>[-d,r,h]).reverse().slice(1));}
+  else{if(side>0){const t1=crSample([[ox,2.5],[ox,TK+.22],[ox+kw2,TK+.12],[ox+kw1,TK+.03],[e-.05,TK],[e,TK]],6);tail(t1.map(([d,r])=>[d,r,diaH(r)]));tail(klOuter(e).map(([d,r,h])=>[-d,r,h]).reverse().slice(1));}
     else{road(-ox,-2.5,-.15,16);P.pop();tail(klLoop(ox).map(([d,r,h])=>[-d,r,h]).reverse().slice(0,-1));for(let i=0;i<=14;i++)P.push([-.2+2.7*i/14,.345,0]);}}
+  {const Q=gaussP(P,.035);P.length=0;P.push(...Q);}
   const cx=wx(J.x),cz=wx(J.z),W=P.map(([d,r])=>[cx+dx0*d+rx*r,cz+dz0*d+rz*r]),H=P.map(p=>Math.max(0,p[2])),S=[0];for(let i=1;i<W.length;i++)S.push(S[i-1]+Math.hypot(W[i][0]-W[i-1][0],W[i][1]-W[i-1][1]));
   const L=S[S.length-1],inT=(p,t)=>!!t&&Math.abs(p[0]-wx(t.x))<=.5&&Math.abs(p[1]-wx(t.z))<=.5,Wt=T(2*X.x-J.x,2*X.z-J.z),Zt=T(2*Y.x-J.x,2*Y.z-J.z);
   // tile phases by progress along the entry arm (u) and the exit arm (v)
@@ -2678,7 +2717,7 @@ const isRightOf=(J,X,Y)=>J.ix==='ichg'&&(J.ixv==='d'||J.ixv==='x')?X!==Y&&!(ihH(
 const _ddC={};
 function ddiStraight(J,X,Y,o){const ck=key(J)+'|'+key(X)+'|'+key(Y)+'|'+Math.abs(o).toFixed(3);if(_ddC[ck])return _ddC[ck];const u=[Y.x-J.x,Y.z-J.z],v=[-u[1],u[0]],TT=DIA_T,oo=Math.abs(o);
   // right of travel is +v; between the two crossovers traffic runs on the left (-v)
-  const C=[[-1.5,oo],[-TT-.3,oo],[-TT-.17,oo],[-TT,0],[-TT+.17,-oo],[-TT+.3,-oo],[0,-oo],[TT-.3,-oo],[TT-.17,-oo],[TT,0],[TT+.17,oo],[TT+.3,oo],[1.5,oo]],pts=crSample(C,6),cx=wx(J.x),cz=wx(J.z);
+  const C=[[-1.5,oo],[-TT-.3,oo],[-TT-.17,oo],[-TT,0],[-TT+.17,-oo],[-TT+.3,-oo],[0,-oo],[TT-.3,-oo],[TT-.17,-oo],[TT,0],[TT+.17,oo],[TT+.3,oo],[1.5,oo]].filter(q=>Math.abs(q[0])<=1.46||Math.abs(q[0])===1.5)/* a long bridge leaves no room for the outer guide points */,pts=crSampleC(C,6),cx=wx(J.x),cz=wx(J.z);
   const W=pts.map(([a,b])=>[cx+u[0]*a+v[0]*b,cz+u[1]*a+v[1]*b]),H=pts.map(([a])=>diaH(a)),S=[0];for(let i=1;i<W.length;i++)S.push(S[i-1]+Math.hypot(W[i][0]-W[i-1][0],W[i][1]-W[i-1][1]));return _ddC[ck]={W,S,L:S[S.length-1],H,ox:oo,ex:true};}
 const conPath=(J,X,Y,o)=>J.ix==='ichg'&&(J.ixv==='S'||J.ixv==='B')?stkPath(J,X,Y,o):J.ix==='ichg'&&J.ixv==='x'&&!ihH(J,X)&&!ihH(J,Y)?ddiStraight(J,X,Y,o):J.ix==='ichg'&&J.ixv==='d'?dbPath(J,X,Y,o):J.ix==='ichg'&&isKL(J.ixv)?klPath(J,X,Y,o):J.ix==='rbig'?rbPath(J,X,Y,o):J.ix==='slip'?slipPath(J,X,Y,o):diaPath(J,X,Y,o);
 /* ---------- slip-lane junction: right turns leave before the junction on their own lane round the corner, behind a kerbed island ---------- */
@@ -2726,11 +2765,26 @@ function rbInfo(J,check){if(!J||!J.road||J.water||J.cv||!isJn(J))return null;con
 // a car's way round: in along its arm, right onto the ring, round (the ring turns the other way to the clock hands seen from above), off to the right along the exit arm
 const _rbC={};
 function rbPath(J,X,Y,o){const ck=key(J)+'|'+key(X)+'|'+key(Y)+'|'+Math.abs(o).toFixed(3);if(_rbC[ck])return _rbC[ck];const cx=wx(J.x),cz=wx(J.z);
-  const ua=[X.x-J.x,X.z-J.z],ub=[Y.x-J.x,Y.z-J.z],oo=Math.min(Math.abs(o),.12),ra=rgt([-ua[0],-ua[1]]),rb2=rgt(ub),Pa=(r,l)=>[cx+ua[0]*r+ra[0]*l,cz+ua[1]*r+ra[1]*l,0],Pb=(r,l)=>[cx+ub[0]*r+rb2[0]*l,cz+ub[1]*r+rb2[1]*l,0];
-  const ta=Math.atan2(ua[1],ua[0]),tb=Math.atan2(ub[1],ub[0]);let dl=ta-tb;while(dl<=.05)dl+=2*Math.PI;const Rl=RB_R+.045,P=[Pa(1.5,Math.abs(o)),Pa(1.36,oo+.01),Pa(RB_R+RB_W+.16,oo*.8)];
-  const a0=ta-.42,a1=ta-dl+.42,n=Math.max(2,Math.ceil((a0-a1)/.32));for(let i=0;i<=n;i++){const an=a0+(a1-a0)*i/n;P.push([cx+Math.cos(an)*Rl,cz+Math.sin(an)*Rl,0]);}
-  P.push(Pb(RB_R+RB_W+.16,oo*.8),Pb(1.36,oo+.01),Pb(1.5,Math.abs(o)));const pts=crSample(P,6),W=pts.map(p=>[p[0],p[1]]),S=[0];for(let i=1;i<W.length;i++)S.push(S[i-1]+Math.hypot(W[i][0]-W[i-1][0],W[i][1]-W[i-1][1]));
-  return _rbC[ck]={W,S,L:S[S.length-1],H:W.map(()=>0),ox:Math.abs(o),ex:false};}
+  // entry: straight along the arm's lane, then one smooth curve (quadratic Bezier) that meets the ring tangentially; the ring is
+  // followed as a true arc; the exit is the mirror image. Tangent-continuous everywhere, so a car steers through it without kinks
+  const ua=[X.x-J.x,X.z-J.z],ub=[Y.x-J.x,Y.z-J.z],l0=Math.abs(o),ra=rgt([-ua[0],-ua[1]]),rb2=rgt(ub),Pa=(r,l)=>[cx+ua[0]*r+ra[0]*l,cz+ua[1]*r+ra[1]*l],Pb=(r,l)=>[cx+ub[0]*r+rb2[0]*l,cz+ub[1]*r+rb2[1]*l];
+  const ta=Math.atan2(ua[1],ua[0]),tb=Math.atan2(ub[1],ub[0]);let dl=ta-tb;while(dl<=.05)dl+=2*Math.PI;const Rl=RB_R+.045+Math.min(.06,Math.max(0,l0-.1)*.5);
+  const sa=Math.min(.6,Math.max(.3,dl/2-.05)),a0=ta-sa,a1=ta-dl+sa;
+  // where the line A+t*dA meets the line B+s*dB
+  const meet=(A,dA,B,dB)=>{const den=dA[0]*dB[1]-dA[1]*dB[0];if(Math.abs(den)<1e-6)return null;const t=((B[0]-A[0])*dB[1]-(B[1]-A[1])*dB[0])/den;return [A[0]+dA[0]*t,A[1]+dA[1]*t];};
+  const bez=(P0,K,P2,n,out)=>{for(let i=0;i<n;i++){const t=i/n,u=1-t;out.push([u*u*P0[0]+2*u*t*K[0]+t*t*P2[0],u*u*P0[1]+2*u*t*K[1]+t*t*P2[1]]);}};
+  const W=[],Ma=[cx+Math.cos(a0)*Rl,cz+Math.sin(a0)*Rl],Mb=[cx+Math.cos(a1)*Rl,cz+Math.sin(a1)*Rl];
+  const Ka=meet(Pa(1.5,l0),[-ua[0],-ua[1]],Ma,[-Math.sin(a0),Math.cos(a0)]),Kb=meet(Pb(1.5,l0),[-ub[0],-ub[1]],Mb,[Math.sin(a1),-Math.cos(a1)]);
+  const A0=Pa(1.5,l0),B0=Pb(1.5,l0);
+  // a straight run along the arm up to where the curve begins (the curve starts as far from the control point as it ends)
+  const cv=(P0,K,M,out,rev)=>{const dK=Math.hypot(M[0]-K[0],M[1]-K[1]),dP=Math.hypot(P0[0]-K[0],P0[1]-K[1]),f=Math.min(1,dK/Math.max(1e-6,dP)),S0=[K[0]+(P0[0]-K[0])*f,K[1]+(P0[1]-K[1])*f],seg=[];
+    if(f<.999)seg.push(P0);bez(S0,K,M,12,seg);if(rev){seg.push(S0);if(f<.999)seg.push(P0);}return seg;};
+  if(Ka)W.push(...cv(A0,Ka,Ma));else W.push(A0);
+  const n=Math.max(4,Math.ceil((a0-a1)/.08));for(let i=0;i<=n;i++){const an=a0+(a1-a0)*i/n;W.push([cx+Math.cos(an)*Rl,cz+Math.sin(an)*Rl]);}
+  if(Kb){const e=[];const dK=Math.hypot(Mb[0]-Kb[0],Mb[1]-Kb[1]),dP=Math.hypot(B0[0]-Kb[0],B0[1]-Kb[1]),f=Math.min(1,dK/Math.max(1e-6,dP)),S1=[Kb[0]+(B0[0]-Kb[0])*f,Kb[1]+(B0[1]-Kb[1])*f];
+    for(let i=1;i<=12;i++){const t=i/12,u=1-t;e.push([u*u*Mb[0]+2*u*t*Kb[0]+t*t*S1[0],u*u*Mb[1]+2*u*t*Kb[1]+t*t*S1[1]]);}if(f<.999)e.push(B0);W.push(...e);}else W.push(B0);
+  const S=[0];for(let i=1;i<W.length;i++)S.push(S[i-1]+Math.hypot(W[i][0]-W[i-1][0],W[i][1]-W[i-1][1]));
+  return _rbC[ck]={W,S,L:S[S.length-1],H:W.map(()=>0),ox:l0,ex:false};}
 function rbParts(J,I,out){const CY=(r0,r1,h,x,y0,z,n)=>new THREE.CylinderGeometry(r0,r1,h,n).translate(x,y0+h/2,z),cx=wx(J.x),cz=wx(J.z),P=(g,c)=>out.road.push([g,c]),D=(g,c)=>out.bdet.push([g,c]),N=72,y=.0186;
   const arms=I.nb.map(n=>{const u=[n.x-J.x,n.z-J.z],g=roadGeo(n);return{u,g,ang:Math.atan2(u[1],u[0])};}),gap=an=>arms.some(a=>{let d=Math.abs(Math.atan2(Math.sin(an-a.ang),Math.cos(an-a.ang)));return d<Math.asin(Math.min(.95,(a.g.C+(a.g.sws==='n'?0:a.g.sw)+.06)/(RB_R+RB_W)));});
   const ring=(r0,r1,yy,col,skip,dash)=>{const A=[],B=[];const flush=()=>{if(A.length>1)P(bandGeo(A,B,yy),col);A.length=0;B.length=0;};for(let i=0;i<=N;i++){const an=i/N*2*Math.PI;if((skip&&gap(an))||(dash&&(i%4>1))){flush();continue;}A.push([cx+Math.cos(an)*r0,cz+Math.sin(an)*r0]);B.push([cx+Math.cos(an)*r1,cz+Math.sin(an)*r1]);}flush();};
@@ -3201,7 +3255,7 @@ function servParts(b){SP_TREES=[];
   const car=(x,z,r,body,stripe,bar)=>{if(bar&&pveh('c_police',x,z,r,0xffffff,4.9))return;if(stripe&&body===0xf2c200&&pveh('c_sedan',x,z,r,0xf2c200,4.7)){L(new THREE.BoxGeometry(.03,.012,.012).rotateY(r).translate(x,.062,z),0xfff1b0);return;}/* taxi: yellow sedan with its roof sign */
     if(!stripe&&!bar&&pveh(CARM[Math.abs(Math.round(x*37+z*53))%6],x,z,r,body,4.6))return;const K=.64;const g=[[new THREE.BoxGeometry(.15,.045,.3).translate(0,.04,0),body],[new THREE.BoxGeometry(.13,.04,.15).translate(0,.08,-.02),body],[new THREE.BoxGeometry(.135,.03,.155).translate(0,.083,-.02),0x1d2a35]];
     if(stripe)g.push([new THREE.BoxGeometry(.152,.012,.3).translate(0,.045,0),stripe]);for(const[gg,c]of g)D(gg.scale(K,K,K).rotateY(r).translate(x,0,z),c);
-    for(const sx of[-1,1])for(const sz of[-1,1])D(new THREE.CylinderGeometry(.028,.028,.02,10).rotateZ(Math.PI/2).translate(sx*.07,.028,sz*.09).scale(K,K,K).rotateY(r).translate(x,0,z),0x151515);
+    for(const sx of[-1,1])for(const sz of[-1,1])D(new THREE.CylinderGeometry(.028,.028,.02,10).rotateZ(Math.PI/2).translate(sx*.07,.028,sz*.09).scale(K,K,K).rotateY(r).translate(x,0,z),0x060606);
     if(bar){L(new THREE.BoxGeometry(.03,.012,.03).translate(-.025,.106,-.02).scale(K,K,K).rotateY(r).translate(x,0,z),bar[0]);L(new THREE.BoxGeometry(.03,.012,.03).translate(.025,.106,-.02).scale(K,K,K).rotateY(r).translate(x,0,z),bar[1]);}};
   const sign=(w,x,y,z,col)=>{return;D(RB(w+.02,.05,.012,x,y-.005,z-.002),0x2d3136);L(RB(w,.04,.006,x,y,z+.004),col);};
   const flag=(x,z,c)=>{D(CY(.006,.006,.55,x,0,z,6),0xd0d4d8);D(RB(.1,.06,.004,x+.05,.47,z),c);};
@@ -3424,7 +3478,7 @@ function servParts(b){SP_TREES=[];
       D(CY(.008,.008,.34,-.42,0,.44,6),0x3a3f45);D(RB(.12,.12,.012,-.42,.3,.44),0x1565c0);for(const[w,h,x,y]of[[.016,.08,-.445,.3],[.04,.016,-.425,.37],[.04,.016,-.425,.33],[.016,.04,-.405,.335]])L(RB(w,h,.004,x,y,.448),0xffffff);break;}
     case 'parkgar':case 'parkug':case 'parkbig':case 'parkride':case 'parktruck':{const sd=b.seed|0,PM=['c_sedan','c_hatch','c_suv','c_van','c_sedan','c_jeep'],PC=[0xb3261e,0x1e5aa8,0xd9d9d9,0x2b2b2b,0x7a7f86,0xf2f2f2,0x2e7d32,0xc9a227];
       const pk=(x,z,r,i,y=0)=>pveh(PM[i%6],x,z,r,PC[(i*3+sd)%8],4.6,y)||(y<.02&&car(x,z,r,PC[(i*3+sd)%8]));
-      const wheel=(x,z,r=.022,w=.11)=>D(new THREE.CylinderGeometry(r,r,w,10).rotateZ(Math.PI/2).translate(x,r,z),0x151515);
+      const wheel=(x,z,r=.022,w=.11)=>D(new THREE.CylinderGeometry(r,r,w,10).rotateZ(Math.PI/2).translate(x,r,z),0x060606);
       // a blue "P" sign on a pole, facing the street (+z)
       const psign=(x,z,h=.34,c=0x1565c0)=>{D(CY(.008,.008,h,x,0,z,6),0x3a3f45);D(RB(.12,.12,.012,x,h-.04,z),c);for(const[w,hh,dx,dy]of[[.016,.08,-.025,-.04],[.04,.016,-.005,.03],[.04,.016,-.005,-.01],[.016,.04,.015,-.005]])L(RB(w,hh,.004,x+dx,h-.04+dy,z+.008),0xffffff);};
       if(b.kind==='parkgar'){
@@ -4604,14 +4658,15 @@ const newP=()=>({paint:[],det:[],chrome:[],glass:[],glassO:[],head:[],tail:[]});
 const scaleP=(P,sx,sy,sz)=>{for(const k in P)for(const e of P[k])e[0].scale(sx,sy,sz);return P;};
 function wheelParts(P,zs,r,W,wd=.03){
   for(const z of zs)for(const s of[-1,1]){const cx=s*(W/2-wd/2+.002),of=cx+s*wd/2;
-    P.det.push([cylX(r,wd,22).translate(cx,r,z),0x151515]);
-    P.det.push([cylX(r*.86,wd+.0016,20).translate(cx,r,z),0x222222]);
+    // rubber: near-black values (vertex colours show brighter than their hex numbers; the old 0x151515/0x222222 read as mid grey)
+    P.det.push([cylX(r,wd,22).translate(cx,r,z),0x050505]);
+    P.det.push([cylX(r*.86,wd+.0016,20).translate(cx,r,z),0x080808]);
     P.det.push([cylX(r*.6,.004,16).translate(of+s*.0012,r,z),0x1c1e22]);
-    P.chrome.push([cylX(r*.64,.002,18).translate(of+s*.0008,r,z),0xb8bcc2]);
-    for(let k=0;k<5;k++)P.chrome.push([new THREE.BoxGeometry(.003,r*.5,r*.16).translate(0,r*.3,0).rotateX(k*Math.PI*2/5+z*7).translate(of+s*.003,r,z),0xe8eaee]);
-    P.chrome.push([cylX(r*.15,.008,10).translate(of+s*.003,r,z),0xd0d4d8]);
+    P.chrome.push([cylX(r*.64,.002,18).translate(of+s*.0008,r,z),0x868a90]);
+    for(let k=0;k<5;k++)P.chrome.push([new THREE.BoxGeometry(.003,r*.5,r*.16).translate(0,r*.3,0).rotateX(k*Math.PI*2/5+z*7).translate(of+s*.003,r,z),0xa4a8ae]);
+    P.chrome.push([cylX(r*.15,.008,10).translate(of+s*.003,r,z),0x9a9ea4]);
     P.det.push([BX(.005,r*.35,r*.3,of-s*.002,r+r*.28,z-r*.22),0xb3261e]);
-    P.det.push([new THREE.CylinderGeometry(r+.008,r+.008,.006,18,1,true,0,Math.PI).rotateZ(Math.PI/2).translate(s*(W/2+.0015),r,z),0x111111]);
+    P.det.push([new THREE.CylinderGeometry(r+.008,r+.008,.006,18,1,true,0,Math.PI).rotateZ(Math.PI/2).translate(s*(W/2+.0015),r,z),0x060606]);
   }
 }
 function interior(P,o,zW,zR){
@@ -4842,13 +4897,46 @@ const PEDW=.31;
 // CC0 car models (Cosmo, Rgsdev) split by material class; the procedural car is the fallback if the pack is missing
 function mcarP(k,fb){const M=window.MODELPACK&&MODELPACK[k];if(!M)return fb();const P=newP(),b=M.b,cx=(b[0]+b[3])/2,cz=(b[2]+b[5])/2,y0=b[1];
   const gry=c=>{const r=c>>16,g=(c>>8)&255,b=c&255;return Math.max(r,g,b)-Math.min(r,g,b)<24;},pm=Math.max(1,...M.g.filter(g=>g.k==='paint'&&gry(parseInt(g.c,16))).map(g=>{const c=parseInt(g.c,16);return Math.max(c>>16,(c>>8)&255,c&255);}));
-  for(const g of M.g){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3));softN(geo);geo.translate(-cx,-y0,-cz);geo.scale(MODEL_U,MODEL_U,MODEL_U);let col=parseInt(g.c,16);if(g.k==='paint'&&gry(col)){const f=255/pm,ch=x=>Math.min(255,Math.round(x*f));col=ch(col>>16)<<16|ch((col>>8)&255)<<8|ch(col&255);}let ym=1e9;for(let i=1;i<g.p.length;i+=3)ym=Math.min(ym,g.p[i]);
+  // wheels: find the two axles and the tyre radius from the low parts near the body sides, so tyres can be told from rims
+  // wheels: the tyres' ground contact gives the two axles; the wheel's height straight above the contact gives the tyre radius
+  const hw=Math.max(Math.abs(b[0]-cx),Math.abs(b[3]-cx)),DV=[];for(const g of M.g)if(g.k==='det'||g.k==='chrome')for(let i=0;i<g.p.length;i+=3)if(Math.abs(g.p[i]-cx)>hw*.5)DV.push([g.p[i+1]-y0,g.p[i+2]-cz]);
+  let AX=null;{const C=DV.filter(v=>v[0]<.04),f=C.filter(v=>v[1]>0),r=C.filter(v=>v[1]<0);if(f.length&&r.length){const mid=a=>(Math.max(...a.map(v=>v[1]))+Math.min(...a.map(v=>v[1])))/2,zf=mid(f),zr=mid(r);
+    const top=z=>Math.max(0,...DV.filter(v=>Math.abs(v[1]-z)<.3&&v[0]<1.25).map(v=>v[0]));const R=Math.min(top(zf),top(zr))/2;if(R>.2&&R<.75)AX={R,zf,zr};}}
+  const tyre=(x,y,z)=>{if(!AX||Math.abs(x-cx)<hw*.5)return 0;const yy=y-y0,zz=z-cz,d=Math.min(Math.hypot(yy-AX.R,zz-AX.zf),Math.hypot(yy-AX.R,zz-AX.zr));return d>AX.R*1.12?0:d>AX.R*.64?2:1;};
+  // some models paint their wheel covers in the body colour (white cars got white wheels): parts lying wholly inside a wheel go to the wheel
+  const GL=[];for(const g of M.g){if(!(AX&&g.k==='paint')){GL.push(g);continue;}const IN=[],O=[];for(let i=0;i<g.p.length;i+=9){const q=g.p.slice(i,i+9);let w=Math.abs((q[0]+q[3]+q[6])/3-cx)>hw*.5;
+    for(let j=0;j<9&&w;j+=3){const yy=q[j+1]-y0,zz=q[j+2]-cz;if(Math.min(Math.hypot(yy-AX.R,zz-AX.zf),Math.hypot(yy-AX.R,zz-AX.zr))>AX.R*1.02)w=false;}(w?IN:O).push(...q);}
+    if(O.length)GL.push({k:'paint',c:g.c,p:O});if(IN.length)GL.push({k:'det',c:'5a5e64',p:IN});}
+  for(const g0 of GL){
+    // tyres are black rubber and rims silver metal on every model (some models gave the whole wheel one light grey, which looked white in daylight)
+        let parts=[g0];if(AX&&(g0.k==='det'||g0.k==='chrome')){const T2=[],RM=[],O=[];
+      // a wheel face drawn as one fan from the hub to the tread is cut into a rim disc (inner 62%) and a black sidewall ring
+      const dA=(x,y,z)=>{const yy=y-y0,zz=z-cz,a=Math.hypot(yy-AX.R,zz-AX.zf),b2=Math.hypot(yy-AX.R,zz-AX.zr);return a<b2?[a,AX.zf]:[b2,AX.zr];};
+      for(let i=0;i<g0.p.length;i+=9){const q=g0.p.slice(i,i+9),cls=tyre((q[0]+q[3]+q[6])/3,(q[1]+q[4]+q[7])/3,(q[2]+q[5]+q[8])/3);
+        if(cls){const V=[[q[0],q[1],q[2]],[q[3],q[4],q[5]],[q[6],q[7],q[8]]],D=V.map(v=>dA(...v)[0]),ci=D.findIndex(d=>d<AX.R*.3);
+          if(ci>=0&&D.filter(d=>d>AX.R*.8).length===2){const c=V[ci],o1=V[(ci+1)%3],o2=V[(ci+2)%3],m=(o,f)=>o.map((x,j)=>c[j]+(x-c[j])*f),a1=m(o1,.62),a2=m(o2,.62);
+            RM.push(...c,...a1,...a2);T2.push(...a1,...o1,...o2,...a1,...o2,...a2);continue;}}
+        (cls===2?T2:cls===1?RM:O).push(...q);}
+      parts=[];if(O.length)parts.push({k:g0.k,c:g0.c,p:O});if(T2.length)parts.push({k:'det',c:'060607',p:T2});if(RM.length)parts.push({k:g0.k,c:parseInt(g0.c,16)<0x202020?g0.c:'5a5e64',p:RM});}
+    for(const g of parts){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3));softN(geo);geo.translate(-cx,-y0,-cz);geo.scale(MODEL_U,MODEL_U,MODEL_U);let col=parseInt(g.c,16);if(g.k==='paint'&&gry(col)){const f=255/pm,ch=x=>Math.min(255,Math.round(x*f));col=ch(col>>16)<<16|ch((col>>8)&255)<<8|ch(col&255);}let ym=1e9;for(let i=1;i<g.p.length;i+=3)ym=Math.min(ym,g.p[i]);
     // rear lamps are red lenses and headlamps clear ones, whatever colour the model's file gives them (some came in white or black,
     // so their tail lights never showed red, and black lamps could not light up when braking)
     if(g.k==='tail')col=0xc8181c;else if(g.k==='head'){const r=col>>16,gg=(col>>8)&255,bb2=col&255;if(Math.max(r,gg,bb2)<120)col=0xeeeae0;}
     // a roof light's lenses are coloured plastic (lit by the flashing lamps), not lamps that glow all day like headlights
-    (P[g.k==='head'&&ym-y0>(b[4]-y0)*.85?'det':g.k]||P.det).push([geo,col]);}
+    (P[g.k==='head'&&ym-y0>(b[4]-y0)*.85?'det':g.k]||P.det).push([geo,col]);}}
+  if(/^c_|^r_pickup/.test(k))carTrim(P,M,cx,cz,y0,hw,AX);
   return P;}
+// details a real car body has, which plain one-colour panels lacked (white cars looked like blank shells): a dark rubbing strip along
+// each side between the wheels, door shut lines, door handles and the side mirrors
+function carTrim(P,M,cx,cz,y0,hw,AX){const b=M.b,L=b[5]-b[2],H=b[4]-b[1],pv=[];for(const g of M.g)if(g.k==='paint')for(let i=0;i<g.p.length;i+=3)pv.push([g.p[i]-cx,g.p[i+1]-y0,g.p[i+2]-cz]);if(pv.length<30)return;
+  const half=(y,z0,z1)=>{let m=0;for(const v of pv)if(Math.abs(v[1]-y)<.07&&v[2]>z0&&v[2]<z1)m=Math.max(m,Math.abs(v[0]));return m;};
+  const zF=AX?AX.zf-AX.R*1.15:L*.22,zR=AX?AX.zr+AX.R*1.15:-L*.22,R=AX?AX.R:.33,ys=Math.min(H*.42,R*1.75),xs=half(ys,zR,zF);if(xs<.4)return;
+  const U=MODEL_U,box=(w,h,d,x,y,z,c)=>P.det.push([new THREE.BoxGeometry(w*U,h*U,d*U).translate(x*U,y*U,z*U),c]),zc=(zF+zR)/2,dl=zF-zR;
+  for(const sd of[-1,1]){box(.03,.055,dl*.96,sd*(xs+.008),ys,zc,0x08090a);                                     // rubbing strip
+    const yb=Math.min(H*.6,ys+.38),xb=half(yb,zR,zF)||xs;
+    for(const zz of[zc+dl*.08,zR+dl*.12])box(.012,yb-ys+.12,.012,sd*(Math.max(xs,xb)+.004),(ys+yb)/2+.02,zz,0x2a2c30); // door shut lines
+    for(const zz of[zc+dl*.02,zR+dl*.06])box(.02,.026,.13,sd*(Math.max(xs,xb)+.01),yb-.05,zz,0x0e0f11);         // door handles
+    box(.1,.08,.14,sd*(xb+.07),yb+.06,zF-dl*.02,0x0a0b0c);}}                                                 // mirrors
 const mcarO=(k,fb)=>{const M=window.MODELPACK&&MODELPACK[k];if(!M)return fb;const b=M.b;return{L:(b[5]-b[2])*MODEL_U,lightY:(b[4]-b[1])*MODEL_U*.42,model:true};};
 const HASCARS=!!(window.MODELPACK&&MODELPACK.c_sedan),KV=kenMode!=='off'&&!!(window.MODELPACK&&MODELPACK.kv_van);// Kenney Car Kit joins the traffic unless Building models is Off (read at start-up)
 const VTYPES=[
@@ -5436,7 +5524,7 @@ function spawnCar(c,roads,onTile,force,hx){const coach=c.v.id==='coach';c.back=0
     if((mid||!force&&!fromEdge)&&tileSeen(a)&&tries<7)continue;
     let free=true;for(const o of onTile.get(key(a))||[]){if(o!==c&&Math.abs(o.p-.3)<.45){free=false;break;}}if(!free)continue;
     const d=hx?hx.filter(e=>e!==a)[Math.floor(Math.random()*(hx.length-1))]:coach&&busTermRoads.length?busTermRoads[Math.floor(Math.random()*busTermRoads.length)]:pickDest(a,fromEdge&&Math.random()<.5),rt=d&&d!==a?(c.v.id==='truck'||c.v.id==='semi'?routeTruck(a,d):route(a,d)):null;
-    c._hv=false;c._lx=c._py=c._px=c._hold=null;c._bp=c._br=c._vs=c._va=c._yr=c._cox=c._coz=0;c.a=a;c.prev=a;c.b=rt&&rt.length>1?rt[1]:nb[Math.floor(Math.random()*nb.length)];c.route=rt&&rt.length>1?rt:null;c.ri=0;c.done=false;c.p=fromEdge?.05:.5;c.bsSp=a;c.bsK=null;c.bsT=0;c.cur=fromEdge?c.sp*.8:0;c.lane=Math.random()<.5?0:1;c.offC=null;
+    c._hv=false;navReset(c);c._lx=c._py=c._px=c._hold=null;c._bp=c._br=c._vs=c._va=c._yr=c._cox=c._coz=0;c.a=a;c.prev=a;c.b=rt&&rt.length>1?rt[1]:nb[Math.floor(Math.random()*nb.length)];c.route=rt&&rt.length>1?rt:null;c.ri=0;c.done=false;c.p=fromEdge?.05:.5;c.bsSp=a;c.bsK=null;c.bsT=0;c.cur=fromEdge?c.sp*.8:0;c.lane=Math.random()<.5?0:1;c.offC=null;
     (onTile.get(key(a))||onTile.set(key(a),[]).get(key(a))).push(c);return true;}return false;}
 // called when a car reaches the next tile; returns false if the car leaves the map
 function exitAhead(c){if(c._exA===c.a&&c._exR===c.route&&c._exI===c.ri)return c._exK;c._exA=c.a;c._exR=c.route;c._exI=c.ri;let k=-1;const rt=c.route;
@@ -5626,7 +5714,7 @@ function lineNext(c){const L=c.line;for(let k=0;k<4;k++){L.i++;let dst;if(L.i<L.
 function busLinesOf(t){return(G.lines||[]).filter(l=>l.k==='bus'&&l.stops[0]===key(t)&&l.stops.length>1);}
 function lineStart(o){const t=o.t,my=busLinesOf(t);let stops,lid=null;if(my.length){const st=t._tb;st.lri=((st.lri||0)+1)%my.length;const l=my[st.lri];lid=l.id;stops=l.stops.slice(1).map(i=>G.tiles[i]).filter(n=>n&&n.road&&n.bs);}else stops=lineStops(t);if(!stops.length)return false;const c=cars.find(c=>c.v.id==='bus'&&!c.a&&!c.line);if(!c)return false;
   const fr=o.fr,zf=ldims(t.b)[1]/2+.5,a=fr.tile(o.rd.lft+.1,zf),pv=fr.tile(o.rd.lft+1.1,zf);if(!a||!a.road)return false;
-  c.line={t,stops,i:-1,home:fr.tile(o.rd.rgt-.1,zf),id:lid};c._hv=false;c._lx=c._py=c._px=c._hold=null;c._bp=c._br=c._vs=c._va=c._yr=c._cox=c._coz=0;c.a=a;c.prev=pv&&pv.road?pv:a;c.p=.25;c.cur=c.sp*.4;c.lane=0;c.offC=null;c.route=null;c.col.set(o.col);c.bsK=null;c.bsT=0;c.sgK=null;
+  c.line={t,stops,i:-1,home:fr.tile(o.rd.rgt-.1,zf),id:lid};c._hv=false;navReset(c);c._lx=c._py=c._px=c._hold=null;c._bp=c._br=c._vs=c._va=c._yr=c._cox=c._coz=0;c.a=a;c.prev=pv&&pv.road?pv:a;c.p=.25;c.cur=c.sp*.4;c.lane=0;c.offC=null;c.route=null;c.col.set(o.col);c.bsK=null;c.bsT=0;c.sgK=null;
   if(!lineNext(c)){c.line=null;c.a=null;return false;}t._tb.out=(t._tb.out||0)+1;return true;}
 function lineEnd(c,home){const L=c.line;c.line=null;const t=L.t;if(!t.b||t.b.kind!=='bus'||!t._tb)return;t._tb.out=Math.max(0,(t._tb.out||0)-1);
   if(home)t._tb.back=(t._tb.back||0)+1;}
@@ -5729,6 +5817,9 @@ function updateTermBuses(dt){if(!BUSV)BUSV=VTYPES.find(v=>v.id==='bus');
     o.brake=o.mode==='dwell'||rev||o.d>o.len-.3||o.hold>0;
     dummy.position.set(_tbV.x,inside?.006:.012,_tbV.z);dummy.rotation.set(0,o.yaw,0);dummy.scale.set(1,1,1);
     if(BUSV.cnt<BUSV.n+TB_MAX)setCar(o,0,false);}}
+// a car taken from the pool for a new trip forgets every remembered piece of its last route (junction paths, lane hand-overs,
+// cached path lengths); otherwise a car reused at the same junction tile could follow the old trip's lane or curve
+function navReset(c){c._cnO=c._cnO0=c._cnJ=c._cnE=c._cnX=c._cnY=c.x2J=c.x2=c._clA=c._foA=c._fo=c._hA=c._hB=c._hP=c._hO=c._plA=c._plB=c._plP=null;c._cl=c._clS=0;c._pl=0;}
 function updateCars(dt){
   updateLightsTL(dt);for(const v of VTYPES)v.cnt=0;
   roadsT-=dt;if(roadsT<=0||!roadsCache.length){roadsCache=G.tiles.filter(t=>t.road&&owned(t));exitsCache=G.tiles.filter(t=>t.road&&isExit(t)&&roadNeighbors(t).length===1);pedRoads=roadsCache.filter(pedOK);hwRoads=G.tiles.filter(t=>t.road&&t.rt==='h'&&!t.ix);bikeRoads=roadsCache.filter(bikeOK);busTermN=0;busTermRoads=[];for(const t of G.tiles)if(t.b&&t.b.kind==='bus'&&!t.b.uc&&t.ref==null){busTermN++;for(let i=0;i<(t.b.size||2);i++)for(const[dx,dz]of[[i,-1],[i,t.b.size||2],[-1,i],[t.b.size||2,i]]){const n=T(t.x+dx,t.z+dz);if(n&&n.road&&n.rt!=='h')busTermRoads.push(n);}}
@@ -5827,7 +5918,7 @@ function updateCars(dt){
     if(c.a._cvl&&G.curves[c.a.cv]){const cc=G.curves[c.a.cv];step/=clamp(cc.bd[c.a.cvi+1]-cc.bd[c.a.cvi],.35,2.2);}
     else if(!c.a.cv&&c.prev&&c.b&&c.b!==c.prev&&c.prev!==c.a&&nodeArms(c.a))step/=clamp(nodeLen(c.a,c.prev,c.b),.35,2.2);
     else if(c._clA===c.a&&c._cl)step/=clamp(c._cl,c._clS?.03:.3,6);
-    else if((c.a.ix==='ichg'||c.a.ix==='round')&&c.b&&c.prev&&c.b!==c.prev&&c.prev!==c.a){if(c._plA!==c.a||c._plB!==c.b){c._plA=c.a;c._plB=c.b;c._pl=c.a.ix==='ichg'?ichgLen(c.a,c.prev,c.b,c.offC):(roundPath(c.a,c.prev,c.b,0,c.offC),_rpL)/* the real length round the island, so cars keep their speed on it */;}step/=clamp(c._pl,.5,6);}
+    else if((c.a.ix==='ichg'||c.a.ix==='round')&&c.b&&c.prev&&c.b!==c.prev&&c.prev!==c.a){if(c._plA!==c.a||c._plB!==c.b||c._plP!==c.prev){c._plA=c.a;c._plB=c.b;c._plP=c.prev;c._pl=c.a.ix==='ichg'?ichgLen(c.a,c.prev,c.b,c.offC):(roundPath(c.a,c.prev,c.b,0,c.offC),_rpL)/* the real length round the island, so cars keep their speed on it */;}step/=clamp(c._pl,.5,6);}
     if(c.yd){step=0;c.cur=0;}
     c.p+=step;
     if(c.p>=1){c.p=c.p-1>.3?0:c.p-1;c.pp2=c.prev;c.prev=c.a;c.a=c.b;c.bsK=null;c.bsT=0;c.sgK=null;c.sgT=0;if(!nextHop(c)){if(c.line)lineEnd(c,true);setCar(c,k,true);c.shown=false;c.a=null;c.route=null;continue;}}
@@ -5844,16 +5935,19 @@ function updateCars(dt){
     // lane it is drawn in can step sideways (up to a metre). The car does not jump: the step is taken up as a smooth drift into
     // the new lane over the next ten to fifteen metres, and the body turns with it (it steers across, as a driver would)
     {const tl0=Math.hypot(pp.tx,pp.tz)||1,fx0=pp.tx/tl0,fz0=pp.tz/tl0;
-      if(c._px!=null){const ex=pp.x-c._px,ez=pp.z-c._pz,hx=Math.sin(c.yaw),hz=Math.cos(c.yaw),ah=ex*hx+ez*hz;
+      // only a real hand-over (new tile, new next tile, new lane) is smoothed: inside one piece the path's own sideways movement is
+      // genuine steering and must be followed exactly, otherwise the correction fights the curve and the car wobbles through it
+      const ho=c.a!==c._hA||c.b!==c._hB||c.prev!==c._hP||c.offC!==c._hO;c._hA=c.a;c._hB=c.b;c._hP=c.prev;c._hO=c.offC;
+      if(c._px!=null&&ho){const ex=pp.x-c._px,ez=pp.z-c._pz,hx=Math.sin(c.yaw),hz=Math.cos(c.yaw),ah=ex*hx+ez*hz;
         // a hand-over that would put the car a little behind where it was: it never rolls backwards, it waits for the path to catch up
         if(c._hv&&ah<-.00005&&ah>-.08&&c.cur>=0&&!c._hold)c._hold=[c.pos.x-(c._cox||0),c.pos.z-(c._coz||0)];
         else{const al=ex*fx0+ez*fz0,lx=ex-fx0*al,lz=ez-fz0*al,lt=Math.hypot(lx,lz),stp=Math.max(0,c.cur)*dt;
-        if(lt>.004&&lt<.16&&Math.hypot(ex,ez)<.25){c._cox=(c._cox||0)-lx;c._coz=(c._coz||0)-lz;}
+        if(lt>.004&&lt<.16&&Math.hypot(ex,ez)<.25){c._cox=(c._cox||0)-lx;c._coz=(c._coz||0)-lz;/* a bigger sideways step is taken over a longer run, like a real lane change (about 4 m per half metre) */c._coL=.16+1.6*Math.hypot(c._cox,c._coz);}
         // a hand-over that skips ahead (the next piece starts further on): the car keeps rolling and catches up smoothly
-        if(al>stp*1.8+.008&&al<.2){const xs=al-stp;c._cox-=fx0*xs;c._coz-=fz0*xs;}}}
+        if(al>stp*1.3+.004&&al<.2){const xs=al-stp;c._cox=(c._cox||0)-fx0*xs;c._coz=(c._coz||0)-fz0*xs;c._coL=Math.max(c._coL||.16,.16);}}}
       if(c._hold){const hx=Math.sin(c.yaw),hz=Math.cos(c.yaw);if((pp.x+(c._cox||0)-c._hold[0])*hx+(pp.z+(c._coz||0)-c._hold[1])*hz<=0)pp={x:c._hold[0]-(c._cox||0),z:c._hold[1]-(c._coz||0),tx:pp.tx,tz:pp.tz};else c._hold=null;}
       c._px=pp.x;c._pz=pp.z;
-      if(c._cox||c._coz){const dd=Math.max(0,c.cur)*dt,f=Math.exp(-dd/.16);c._cox*=f;c._coz*=f;if(Math.abs(c._cox)+Math.abs(c._coz)<1e-4)c._cox=c._coz=0;
+      if(c._cox||c._coz){const dd=Math.max(0,c.cur)*dt,f=Math.exp(-dd/(c._coL||.16));c._cox*=f;c._coz*=f;if(Math.abs(c._cox)+Math.abs(c._coz)<1e-4)c._cox=c._coz=0;
         pp={x:pp.x+c._cox,z:pp.z+c._coz,tx:pp.tx,tz:pp.tz};}}
     // on a ramp or bridge approach the body rests on its wheels: the road height is read under the front and the rear axle
     // (each on whichever tile it is over), the body sits between them and pitches to match, so no wheel floats or sinks
@@ -6904,7 +6998,7 @@ function xGhost(list){const k=list.length?tool+'|'+sgOpt+'|'+mkOpt+'|'+ixOpt+'|'
     if(tool==='roadsign'||tool==='roadmark')sgnTile(t,(k,x,z,yaw,y=.018)=>{if(!sgnM[k])return;dummy.position.set(x,y,z);dummy.rotation.set(0,yaw,0);dummy.scale.set(1,1,1);dummy.updateMatrix();const M=dummy.matrix.clone();sgI.push([sgnM[k].geometry,sgnMat,M]);if(k!=='slow')sgI.push([sgnPole.geometry,detMat,M]);});
     // a green guide sign shows as it will stand, with the words it will carry
     if(tool==='roadsign'&&sgOpt[0]==='g'){const P=gsInfo(t,sgOpt);if(P.length)g.add(gsBuild(t,sgOpt,P,true));}}catch(e){}}
-  list.forEach((t,i)=>{const s0=snaps[i];for(const p in t)if(!(p in s0))delete t[p];Object.assign(t,s0);if(tool==='junction')for(const k in _ichC)if(k.startsWith(key(t)+'|'))delete _ichC[k];});
+  list.forEach((t,i)=>{const s0=snaps[i];for(const p in t)if(!(p in s0))delete t[p];Object.assign(t,s0);if(tool==='junction')ixPathsClear(t);});
   const PLAIN=new Set([RCOL.asp,RCOL.hasp,RCOL.walk,RCOL.curb,RCOL.verge,RCOL.pit,RCOL.med]);if(tool!=='junction')out.road=out.road.filter(e=>{if(PLAIN.has(e[1])){e[0].dispose();return false;}return true;});
   if(tool==='roadsign'||tool==='xover'||tool==='xunder')out.road.forEach(e=>e[0].dispose()),out.road=[];
   if(tool==='canal')out.road.forEach(e=>e[1]=0x2f86b0);
@@ -7049,7 +7143,10 @@ function placeService(t){
 let undoSnap=null;
 const RD_ITEMS=['xw','xo','bs','sg','mk','toll','buslane','ped','ix','ixv','el','elx','elz'];
 // an interchange / roundabout tile changed: its corner tiles and arms redraw too
-function ixNeighbourDirty(t){for(const k in _ichC)if(k.startsWith(key(t)+'|'))delete _ichC[k];tlDirty=true;lampsDirty=true;for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const c=T(t.x+dx,t.z+dz);if(c)markDirty(c);}}
+// every cached driving line through a junction is dropped when the junction or a road next to it changes (type, lanes, road
+// class), so cars never follow the lines of the layout that was there before
+function ixPathsClear(t){const p=key(t)+'|';for(const C of [_ichC,_cnC,_diaC,_dbC,_skC,_saC,_ddC,_slC,_rbC,_spS])for(const k in C)if(k.startsWith(p))delete C[k];}
+function ixNeighbourDirty(t){ixPathsClear(t);tlDirty=true;lampsDirty=true;for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const c=T(t.x+dx,t.z+dz);if(c)markDirty(c);}}
 // one thing on a road tile removed from its panel (the road stays)
 // the interchange a tile belongs to: its junction tile, a ramp corner, or a highway or street arm inside its footprint
 function ichgOf(t){if(!t||!G)return null;if(t.ix==='ichg')return t;if(t.icv!=null){const J=G.tiles[t.icv];if(J&&J.ix==='ichg')return J;}if(!t.road)return null;
@@ -8348,7 +8445,7 @@ const Disaster=(()=>{
         // a patrol car already on the street answers police calls from where it is
         let c=null,rt=null,dd=null;if(svc==='police'){const pc=free.filter(q=>q.shown&&q.a&&q.a.road&&q.pos).sort((a,b)=>Math.hypot(a.pos.x-cx,a.pos.z-cz)-Math.hypot(b.pos.x-cx,b.pos.z-cz))[0];
           if(pc)for(const d of Dn){rt=route(pc.a,d,30000);if(rt){c=pc;dd=d;break;}}}
-        if(!c){c=free.find(q=>!q.shown&&!(q.v.id==='police'&&q.i<EMS_PATROL))||free.find(q=>!q.shown)||free[0];for(const s0 of from){for(const d of Dn){rt=route(s0,d,30000);if(rt){dd=d;break;}}if(rt){c._hv=false;c._lx=c._py=c._px=c._hold=null;c._bp=c._br=c._vs=c._va=c._yr=c._cox=c._coz=0;c.a=s0;c.prev=s0;c.p=.5;c.cur=0;c.offC=null;c._cnJ=null;c.x2J=null;c.x2=null;c.lane=0;c.everShown=true;c.yd=YARDG.has(key(st.t))?{ph:'out',t:0,g:YARDG.get(key(st.t)),slot:Math.max(0,st.cap-st.out-1)}:null;break;}}}
+        if(!c){c=free.find(q=>!q.shown&&!(q.v.id==='police'&&q.i<EMS_PATROL))||free.find(q=>!q.shown)||free[0];for(const s0 of from){for(const d of Dn){rt=route(s0,d,30000);if(rt){dd=d;break;}}if(rt){c._hv=false;navReset(c);c._lx=c._py=c._px=c._hold=null;c._bp=c._br=c._vs=c._va=c._yr=c._cox=c._coz=0;c.a=s0;c.prev=s0;c.p=.5;c.cur=0;c.offC=null;c._cnJ=null;c.x2J=null;c.x2=null;c.lane=0;c.everShown=true;c.yd=YARDG.has(key(st.t))?{ph:'out',t:0,g:YARDG.get(key(st.t)),slot:Math.max(0,st.cap-st.out-1)}:null;break;}}}
         if(!rt)continue;
         c.route=rt.length>1?rt:null;c.ri=0;c.b=rt.length>1?rt[1]:(roadNeighbors(c.a)[0]||c.a);c.done=false;c.emerg='go';c.emDest=dd;c.home=from[0];c.siren=!!SV[svc].siren;
         const j={svc,c,st,t,dest:dd,arr:false,at:0,dur:o.dur||14,fire:o.fire||null,role:o.role||'call',crew:null,fx:null};c.job=j;c.stK=key(st.t);st.out++;jobs.push(j);sirT=0;return j;}
@@ -9337,7 +9434,7 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
 G=null;
 showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
-window.MB={VT:VTYPES,cam3:()=>camera,xg:(x,z)=>{xgK="";xGhost([T(x,z)]);let n=0,gs=0;if(xgG)xgG.traverse(o=>{if(o.isMesh){n++;if(o.material.map&&o.material.map.isCanvasTexture)gs++;}});return n+" "+gs;},gsU:()=>{try{gsDirty=true;gsUpdate();return gsGrp.children.length+" "+G.tiles.filter(t=>t.gs).length;}catch(e){return e.stack}},sgOpt:k=>{sgOpt=k;},gsPut:(x,z,k)=>{const o=sgOpt;sgOpt=k;sgApply(T(x,z));sgOpt=o;},gsOK:(x,z,k)=>gsInfo(T(x,z),k),dbgPath:(a,prev,b,p,off,car)=>{_pcar=car||null;const r=pathAt(a,prev,b,p,off);const h=_ppH;_pcar=null;_ppH=null;return [r.x,r.z,h,ihH(a,prev)];},matTest:on=>{bSurfU.on.value=on?1:0;if(!MB._rm)MB._rm=[roofMat.map,roofMat.normalMap];roofMat.map=on?MB._rm[0]:roofTex;roofMat.normalMap=on?MB._rm[1]:null;roofMat.needsUpdate=true;},dis:()=>Disaster,snd:()=>Snd,scene:()=>scene,flow:()=>flowData(),setOv:i=>{ovI=i;updateOverlay();},setTool:k=>{tool=k;},rguide:(x0,z0,x1,z1,hover)=>{tool='road';const l=hover?[T(x0,z0)]:dragTiles(T(x0,z0),T(x1,z1));showHL(l,0x3ddc84,!!hover);return l.length;},covAt:(x,z)=>cov&&cov[z*N+x],carStep:(n,dt,cb)=>{for(let i=0;i<n;i++){updateCars(dt);if(cb)cb(i);}},rwClear:()=>{for(const w of roadWorks)w.t=Math.max(w.t,w.life);},pth:(a,pr,b,p,o)=>{pathAt(a,pr,b,p,o);return _ppH;},pthP:(a,pr,b,p,o)=>{const r=pathAt(a,pr,b,p,o);return r?[r.x,r.z,_ppH,r.tx,r.tz]:null;},cars:()=>cars,ixp:(a,pr,b,p,o)=>{ichgPath(a,pr,b,p,o);return _ppH;},ems:()=>Disaster.ems,consDone:()=>{for(const k in objs){const o=objs[k];if(o&&o.site)try{consStep(o,1e4);}catch(e){}}},furn:()=>({F:furnM,wx,up:furnUpdate,hi:hiGfx,rg:roadGeo,rm:roadMask}),get stats(){return stats},bTris:(z,lv,sx,sz,lux)=>{const b=sx?newZoned(z,lv,lux?1:0,sx,sz,0):Object.assign({zone:z,level:lv,rot:0,seed:5},defaultBuilding(z,lv));const P=buildingParts(b);let n=0;for(const k in P)for(const e of P[k]||[]){const g=e[0]||e;if(g&&g.attributes)n+=(g.index?g.index.count:g.attributes.position.count)/3;}return Math.round(n);},sceneTris:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.geometry&&m.geometry.attributes.position)v+=(m.geometry.index?m.geometry.index.count:m.geometry.attributes.position.count)/3*(m.isInstancedMesh?m.count:1);});return Math.round(v);},pedAudit:()=>{const out=[];for(const o of peds){if(!o.shown||!o.a||!o.pos||o.kind==='bike'||o.kind==='scoot'||o.xg||o.door)continue;const t=T(Math.floor(o.pos.x+N/2),Math.floor(o.pos.z+N/2));if(!t||!t.road||t.xw||t.xo)continue;const g=roadGeo(t),lx=Math.abs(o.pos.x-wx(t.x)),lz=Math.abs(o.pos.z-wx(t.z)),m=roadMask(t);
+window.MB={VT:VTYPES,navReset:c=>navReset(c),conP:(J,X,Y,o)=>conPath(J,X,Y,o),rtOf:t=>rtOf(t),RB:()=>[RB_R,RB_W],cam3:()=>camera,mcarDbg:k=>{const P=mcarP(k,()=>null);return P.det.map(([g,c])=>c.toString(16)+":"+g.attributes.position.count).join(" ");},xg:(x,z)=>{xgK="";xGhost([T(x,z)]);let n=0,gs=0;if(xgG)xgG.traverse(o=>{if(o.isMesh){n++;if(o.material.map&&o.material.map.isCanvasTexture)gs++;}});return n+" "+gs;},gsU:()=>{try{gsDirty=true;gsUpdate();return gsGrp.children.length+" "+G.tiles.filter(t=>t.gs).length;}catch(e){return e.stack}},sgOpt:k=>{sgOpt=k;},gsPut:(x,z,k)=>{const o=sgOpt;sgOpt=k;sgApply(T(x,z));sgOpt=o;},gsOK:(x,z,k)=>gsInfo(T(x,z),k),dbgPath:(a,prev,b,p,off,car)=>{_pcar=car||null;const r=pathAt(a,prev,b,p,off);const h=_ppH;_pcar=null;_ppH=null;return [r.x,r.z,h,ihH(a,prev)];},matTest:on=>{bSurfU.on.value=on?1:0;if(!MB._rm)MB._rm=[roofMat.map,roofMat.normalMap];roofMat.map=on?MB._rm[0]:roofTex;roofMat.normalMap=on?MB._rm[1]:null;roofMat.needsUpdate=true;},dis:()=>Disaster,snd:()=>Snd,scene:()=>scene,flow:()=>flowData(),setOv:i=>{ovI=i;updateOverlay();},setTool:k=>{tool=k;},rguide:(x0,z0,x1,z1,hover)=>{tool='road';const l=hover?[T(x0,z0)]:dragTiles(T(x0,z0),T(x1,z1));showHL(l,0x3ddc84,!!hover);return l.length;},covAt:(x,z)=>cov&&cov[z*N+x],carStep:(n,dt,cb)=>{for(let i=0;i<n;i++){updateCars(dt);if(cb)cb(i);}},rwClear:()=>{for(const w of roadWorks)w.t=Math.max(w.t,w.life);},pth:(a,pr,b,p,o)=>{pathAt(a,pr,b,p,o);return _ppH;},pthP:(a,pr,b,p,o)=>{const r=pathAt(a,pr,b,p,o);return r?[r.x,r.z,_ppH,r.tx,r.tz]:null;},cars:()=>cars,ixp:(a,pr,b,p,o)=>{ichgPath(a,pr,b,p,o);return _ppH;},ems:()=>Disaster.ems,consDone:()=>{for(const k in objs){const o=objs[k];if(o&&o.site)try{consStep(o,1e4);}catch(e){}}},furn:()=>({F:furnM,wx,up:furnUpdate,hi:hiGfx,rg:roadGeo,rm:roadMask}),get stats(){return stats},bTris:(z,lv,sx,sz,lux)=>{const b=sx?newZoned(z,lv,lux?1:0,sx,sz,0):Object.assign({zone:z,level:lv,rot:0,seed:5},defaultBuilding(z,lv));const P=buildingParts(b);let n=0;for(const k in P)for(const e of P[k]||[]){const g=e[0]||e;if(g&&g.attributes)n+=(g.index?g.index.count:g.attributes.position.count)/3;}return Math.round(n);},sceneTris:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.geometry&&m.geometry.attributes.position)v+=(m.geometry.index?m.geometry.index.count:m.geometry.attributes.position.count)/3*(m.isInstancedMesh?m.count:1);});return Math.round(v);},pedAudit:()=>{const out=[];for(const o of peds){if(!o.shown||!o.a||!o.pos||o.kind==='bike'||o.kind==='scoot'||o.xg||o.door)continue;const t=T(Math.floor(o.pos.x+N/2),Math.floor(o.pos.z+N/2));if(!t||!t.road||t.xw||t.xo)continue;const g=roadGeo(t),lx=Math.abs(o.pos.x-wx(t.x)),lz=Math.abs(o.pos.z-wx(t.z)),m=roadMask(t);
   const sx=o.pos.x-wx(t.x),sz=o.pos.z-wx(t.z),C=g.C-.01,inC=(m===5?lx<C:m===10?lz<C:(lx<C&&lz<C)||(lx<C&&((m&1&&sz<-C)||(m&4&&sz>C)))||(lz<C&&((m&8&&sx<-C)||(m&2&&sx>C))));if(inC)out.push([o.kind,t.x,t.z,t.ix||'',roadNeighbors(t).length,+lx.toFixed(3),+lz.toFixed(3),o.offC==null?'noOff':'off',o.prev&&[o.prev.x,o.prev.z],o.a&&[o.a.x,o.a.z],o.b&&[o.b.x,o.b.z],+o.p.toFixed(2),o.xc?1:0,o.dst?1:0]);}return out;},get sp(){return SpCtl},zoneVerts:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.material===zoneOvMat&&m.visible)v+=m.geometry.attributes.position.count;});return v;},undo:()=>undoDemolish(),idle:()=>{setTool('view','view');bmenu.classList.remove('open');clearPreview();},finishAll:()=>{for(const t of G.tiles)if(t.b&&t.ref==null){delete t.b.uc;rebuild(t);}},cam:()=>cam,focus:(x,z,d)=>{const t=T(x,z);focusOn(t);if(d)cam.dist=d;},get peds(){return peds},tickN:n=>{for(let i=0;i<n;i++)tick();return stats.pop;},forest:()=>JSON.stringify([FOREST.length,Object.fromEntries(Object.entries(forestK).map(([k,m])=>[k,m.count])),OUTC.size]),saveNow:()=>{save();return (localStorage.getItem("metrob")||"").length;},outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
 }
