@@ -1667,6 +1667,13 @@ function desDims(b){const d=b.d;if(d.wm==null){const lw=qturn(b)?LZ(b):LX(b),ld=
 // lot (world tiles) a design needs: building plus a small yard, at most LOTMAX tiles a side
 function lotNeed(b,wm,dm,rot){const q=Math.round(Math.abs(Math.sin(rot??b.rot??0)))===1,ex=q?dm:wm,ez=q?wm:dm,f=m=>Math.max(1,Math.min(LOTMAX,Math.ceil((m+3)/TM)));return[f(ex),f(ez)];}
 const TRIMS=['#f2efe8','#d9d4cc','#8d8478','#3d4248','#b08850','#7a3b2e','#2f4858','#c9a227'];
+/* the parking of a zoned lot, in the lot's own frame (x across, front = +z): k 'park' (shops and factories with a side car park:
+   bays nose-in to the side fence, an aisle to the street) or 'drive' (a house's driveway, one car); st = [x, z, heading] of
+   each space, ax = the lane into the street (where the dropped kerb is) */
+const zLotC=b=>{const k=(b.d&&(b.d.park?1:0)+(b.d.drive?2:0))+'|'+b.level+'|'+b.sx+'|'+b.sz+'|'+b.rot;if(b._zlK!==k){/* kept out of saves and undo records (not enumerable) */Object.defineProperty(b,'_zlK',{value:k,writable:true,configurable:true,enumerable:false});Object.defineProperty(b,'_zl',{value:zLot(b),writable:true,configurable:true,enumerable:false});}return b._zl;};
+function zLot(b){const d=b.d;if(!d||!b.zone||b.custom)return null;const Lw=qturn(b)?LZ(b):LX(b),Ld=qturn(b)?LX(b):LZ(b),hx=Lw/2-.01,hz=Ld/2-.01;
+  if(d.park&&(b.zone==='C'||b.zone==='I')){const st=[],zA=-Ld/2+.23,zB=hz-.17;/* (room at the end of the aisle to back out of the last bay) */for(let z=zA;z<=zB+1e-6;z+=.1)st.push([-hx+.105,z,-Math.PI/2]);return{k:'park',st,ax:-hx+.305,w:.2};}
+  if(d.drive&&b.zone==='R'&&(b.level||1)===1){const ax=-Lw/2+.1;return{k:'drive',st:[[ax,hz-.15,Math.PI]],ax,w:.15};}return null;}
 const ROOFC=['#3f4a55','#9c4a36','#7a3b2e','#5a5f66','#a67c52','#2e5e4e','#c9c3b8'];
 function designFrom(b){const z=b.zone,lv=b.level,lw=qturn(b)?LZ(b):LX(b),ld=qturn(b)?LX(b):LZ(b),w=Math.min(.92,b.fp||.8),dp=Math.min(.92,(b.fp||.8)*(z==='R'&&lv===1?.82:1));return{wm:Math.round(w*lw*TM),dm:Math.round(dp*ld*TM),w:Math.min(.92,b.fp||.8),dp:Math.min(.92,(b.fp||.8)*(z==='R'&&lv===1?.82:1)),fl:b.floors||2,pod:z!=='I'&&lv===3?2:0,tiers:z==='C'&&lv===3?3:1,
   win:z==='I'?'ind':z==='C'&&lv>1?'glass':'grid',roof:b.roof||'flat',rc:'#3f4a55',trim:'#f2efe8',balc:z==='R'&&lv>1,awn:z==='C'&&lv===1,sign:false,solar:false,pool:false,garden:z==='R'&&lv===1,park:false,stack:z==='I',tanks:z==='I'&&lv>1,lights:lv===3,spire:z==='C'&&lv===3};}
@@ -1684,13 +1691,13 @@ function designParts(b){const P={res:[],brk:[],glass:[],ind:[],det:[],lit:[]},d=
   // about 3.6 m; a factory or warehouse shed stands 8–12 m to the eaves (one tall bay, or two levels of about 6 m)
   const FH0=z==='I'?(f<=1?FLOOR*2.6:FLOOR*1.9):z==='C'?(b.off?FLOOR*1.15:FLOOR*1.38):FLOOR,FH=z==='I'?(f<=1?FLOOR*2.6:FLOOR*1.7):z==='C'?FLOOR*1.12:FLOOR,hAt=n=>n<=0?0:FH0+(n-1)*FH;b._fh=FH;
   // the front wall stands on the street edge of the lot (no front yard); a side car park narrows the building instead of running under it
-  const hx=Lw/2-.01,hz=Ld/2-.01,half=hx,w=d.park?Math.min(Math.max(DMIN,d.wm)/TM,Lw-.44):b.custom?Math.min(Math.max(DMIN,d.wm)/TM,Lw-.03):Lw-.03,dp=Math.min(Math.max(DMIN,d.dm)/TM,Ld-.06),zc=hz-.015-dp/2,fz=zc+dp/2,xo=d.park?(Lw-.02-w)/2-.02:0;
+  const hx=Lw/2-.01,hz=Ld/2-.01,half=hx,w=d.park?Math.min(Math.max(DMIN,d.wm)/TM,Lw-.44):b.custom?Math.min(Math.max(DMIN,d.wm)/TM,Lw-.03):d.drive&&z==='R'&&lv===1?Lw-.21:Lw-.03,dp=Math.min(Math.max(DMIN,d.dm)/TM,Ld-.06),zc=hz-.015-dp/2,fz=zc+dp/2,xo=d.park?(Lw-.02-w)/2-.02:d.drive&&z==='R'&&lv===1&&!b.custom?.09:0;
   // garden lots keep the natural ground (the terrain shows through); paved and industrial lots get their slab
   if(!d.garden)D(RB(Lw-.02,.004,Ld-.02,0,0,0),z==='I'?0x9e9a92:0xc9c3b6);
   // no gap between neighbouring buildings: the walls run to the lot lines, and a boundary fence closes the yard behind
   {const bz=hz-.015-(pf>0?Math.min(Ld-.06,dp+.1*S):dp),yd=bz-(-Ld/2),fc=z==='I'?0x8a9097:z==='C'?0xbdb7aa:0xe9e4da,fh=z==='I'?.06:.045,ex=Lw/2-.004;
     if(yd>.02){D(RB(Lw-.008,fh,.006,0,0,-Ld/2+.004),fc);for(const sx of[-1,1])D(RB(.006,fh,yd,sx*ex,0,(bz-Ld/2)/2),fc);}
-    if(d.park||Lw-w>.08)for(const sx of d.park?[-1]:[-1,1])D(RB(.006,fh,Ld-.008,sx*ex,0,0),fc);}// a narrower player design: fence the full side
+    if(d.park||Lw-w>.08)for(const sx of d.park||(d.drive&&xo>0)?[-1]:[-1,1])D(RB(.006,fh,Ld-.008,sx*ex,0,0),fc);}// a narrower player design: fence the full side
   // apartment estate courtyard (4x4 lots): lawn, paths, a basketball court (28 x 15 m, hoops at 3.05 m), a playground on a
   // rubber mat (swings, a slide with its tower, a see-saw), flower beds and benches; the garden trees are real trees (courtTrees)
   // estate courtyard between the two blocks (4x4 lots, 100 x 55 m), filled with full-size facilities at real dimensions:
@@ -1729,7 +1736,12 @@ function designParts(b){const P={res:[],brk:[],glass:[],ind:[],det:[],lit:[]},d=
     for(const z of[-.52,.52])for(const sx of[-1,1])D(RB(.02,.018,.07,sx*.1,0,z),0x8d6e4f);}
   if(d.garden){
     if(Lw>1&&zc-dp/2>-hz+.14)for(let i=0;i<Lw*2;i++)D(new THREE.IcosahedronGeometry(.05,0).translate(-hx+.1+i*(Lw-.2)/(Lw*2-1),.05,-hz+.08),0x3f7a35);}
-  if(d.park){const px=-hx+.18;D(RB(.32,.004,Math.min(.9,Ld-.1),px,.002,0),0x4a4d52);for(let i=0;i<Math.max(2,Math.min(8,Ld*2));i++)D(RB(.05,.03,.09,px+(i%2?.07:-.07),.004,-Math.min(.9,Ld-.1)*.33+Math.floor(i/2)*.2),[0xc62828,0x1565c0,0xeceff1,0x2e7d32,0x212121][i%5]);}
+  // car park beside the building: a row of 2.5 x 5 m bays along the side fence and a 5 m aisle to the street; the cars in it
+  // are real car models drawn by the parking traffic (they come and go: lotTraffic), not part of the building
+  {const LT=zLot(b);if(LT&&LT.k==='park'){const x0=-hx+.005,x1=LT.ax+.1,L0=-Ld/2+.03;D(RB(x1-x0,.004,hz-L0,(x0+x1)/2,.002,(hz+L0)/2),0x4a4d52);
+    for(const[sx,sz]of LT.st){D(RB(.2,.0012,.006,sx,.006,sz-.05),0xe8e8e8);D(RB(.2,.0012,.006,sx,.006,sz+.05),0xe8e8e8);D(RB(.012,.012,.08,sx-.085,.006,sz),0x9e9e9e);/* wheel stop */}
+    D(RB(.03,.0012,.06,LT.ax,.006,hz-.12),0xf2f2f2);D(RB(.06,.0012,.012,LT.ax,.006,hz-.085),0xf2f2f2);/* arrow in */}
+   if(LT&&LT.k==='drive'){const L0=LT.st[0][1]-.14;D(RB(.15,.005,hz-L0+.01,LT.ax,.0015,(hz+L0)/2),0xb9b4aa);D(RB(.15,.0012,.006,LT.ax,.0065,L0+.02),0x8e887c);/* concrete driveway beside the house */}}
   // pool beside the house when there is room, else in the back garden; none if neither fits
   if(d.pool&&z==='R'&&(w/2+.04<hx-.14||zc-dp/2-.16>-hz)){const px=w/2+.04<hx-.14?w/2+.12:0,pz=px?Math.min(zc,hz-.08):zc-dp/2-.09;D(RB(.18,.01,.12,px,0,pz),0xe0dcd2);D(RB(.15,.012,.09,px,.002,pz),0x29b6f6);}
   const B0={};for(const k in P)B0[k]=P[k].length;
@@ -1777,7 +1789,7 @@ function bizDetails(P,b,o){const{z,lv,f,pf,tw,td,dp,zc,fz,hz,hx,y,ik,biz,BZ,xo,D
     const cat=BZ[0];
     if(cat==='bank'){D(RB(.034,.07,.014,tw*.34,0,front+.003),0x90a4ae);Lt(RB(.02,.016,.002,tw*.34,.04,front+.011),0x4fc3f7);}
     // drive-in businesses on a lot with a car park get a pylon sign at the car park's street corner
-    if(b.d&&b.d.park&&['food','super','hw'].includes(cat)){const px=-hx+.07-xo,pz=hz-.05,ph=.3;cyl(.009,ph,px,0,pz,0x6d6f73,8);D(RB(.19,.05,.026,px,ph,pz),shade(bg,.72));
+    if(b.d&&b.d.park&&['food','super','hw'].includes(cat)){const px=-hx+.11-xo,pz=hz-.05,ph=.3;/* (the board stays inside the lot line) */cyl(.009,ph,px,0,pz,0x6d6f73,8);D(RB(.19,.05,.026,px,ph,pz),shade(bg,.72));
       SG(bizSign(biz,.17,px,ph+.025,pz+.0135));SG(bizSign(biz,.17,px,ph+.025,pz-.0135,Math.PI));}}
   // towers (offices, hotels, banks, condominiums): the name across the top of the front face
   if(BZ&&(z==='C'&&(b.off||lv===3)||z==='R')&&y>FLOOR*3){const wd=Math.min(tw*.66,y>FLOOR*10?.55:.38),hh=wd*BIZ_H/BIZ_W;board(wd,0,y-hh/2-.035,zc+td/2+.004);}
@@ -1875,11 +1887,11 @@ function autoDesign(b){const z=b.zone,lv=b.level||1,h=k=>hrand(b,200+k),pk=(a,k)
   const d=designFrom(Object.assign({},b,{des:false})),set=(w,dp,fl,o)=>{d.w=w;d.dp=dp;d.fl=Math.round(fl);Object.assign(d,o||{});};
   d.trim=pk(['#f2efe8','#d9d4cc','#f4f1ea'],20);d.rc=pk(['#3f4a55','#9c4a36','#7a3b2e','#5a5f66'],21);
   if(z==='R'&&b.lux){
-    if(lv===1)set(big?.46:.56,big?.4:.44,2,{roof:pk(['hip','pitched','flat'],2),pool:true,garden:true,balc:lv>1,win:'grid',trim:'#f7f5f0',rc:pk(['#9c4a36','#3f4a55','#a67c52','#7a3b2e'],3),pod:0,tiers:1,awn:false,park:false,lights:false,spire:false});
+    if(lv===1)set(big?.46:.56,big?.4:.44,2,{drive:true,roof:pk(['hip','pitched','flat'],2),pool:true,garden:true,balc:lv>1,win:'grid',trim:'#f7f5f0',rc:pk(['#9c4a36','#3f4a55','#a67c52','#7a3b2e'],3),pod:0,tiers:1,awn:false,park:false,lights:false,spire:false});
     else if(lv===2)set(.6,.5,6+h(4)*4,{roof:'garden',pool:true,garden:true,balc:true,win:pk(['glass','band'],5),pod:0,tiers:big?2:1,lights:true,spire:false,awn:false});
     else set(.54,.52,24+h(6)*16,{roof:pk(['garden','helipad'],7),pool:true,garden:false,balc:true,win:'glass',pod:2,tiers:2,lights:true,spire:false,awn:false});
   }else if(z==='R'){
-    if(lv===1)set(big?.84:.62,.5,2+(big&&h(8)>.5?1:0),{roof:pk(['pitched','pitched','hip'],22),rc:pk(['#3f4a55','#9c4a36','#7a3b2e','#5a5f66','#2e5e4e','#a67c52','#1f3a5f','#c9c3b8'],23),garden:true,balc:false});
+    if(lv===1)set(big?.84:.62,.5,2+(big&&h(8)>.5?1:0),{drive:true,roof:pk(['pitched','pitched','hip'],22),rc:pk(['#3f4a55','#9c4a36','#7a3b2e','#5a5f66','#2e5e4e','#a67c52','#1f3a5f','#c9c3b8'],23),garden:true,balc:false});
     else if(lv===2)set(big?.82:.8,big?.58:.7,3+h(9)*1.4,{roof:'flat',balc:true,garden:false});
     // a 4x4 estate: a long 5-storey block on the street and a courtyard behind it (basketball court, playground, garden)
     else if(LX(b)>=4&&LZ(b)>=4)set(.95,.22,5,{pod:0,tiers:1,balc:true,court:true});
@@ -1889,7 +1901,7 @@ function autoDesign(b){const z=b.zone,lv=b.level||1,h=k=>hrand(b,200+k),pk=(a,k)
     if(lv===1)set(.88,big?.5:.7,big?1+(h(12)>.6?1:0):2,{awn:true,park:big,win:'grid'});
     else if(lv===2)set(.84,.68,2+h(13)*1.4,{win:pk(['grid','glass'],18),pod:0,awn:true});
     else set(.86,.7,3+h(14)*1.4,{win:pk(['glass','grid','band'],19),roof:'flat',pod:0,tiers:1,spire:false,awn:false});
-  }else set(.9,.64,lv===1?1:2,{win:'ind',stack:h(16)>.35,tanks:lv>1,park:big&&h(17)>.5,garden:false,balc:false,awn:false});
+  }else set(.9,.64,lv===1?1:2,{win:'ind',stack:h(16)>.35,tanks:lv>1,park:big,/* every factory on a bigger lot has a staff car park */garden:false,balc:false,awn:false});
   const lw=qturn(b)?LZ(b):LX(b),ld=qturn(b)?LX(b):LZ(b);d.wm=Math.round(d.w*lw*TM);d.dm=Math.round(d.dp*ld*TM);return d;}
 const LUXC=['#f4efe6','#e8dcc8','#dfe6e9','#f2e3d5','#e9e4d8'];
 function newZoned(z,lv,zo,sx,sz,rot){const b=Object.assign({zone:z,level:lv,rot,sx,sz,auto:true,des:true},defaultBuilding(z,lv));delete b.size;
@@ -1924,7 +1936,7 @@ function expandLot(t,d){const b=t.b,z=b.zone,zo=b.lux||b.off?1:0,SX=LX(b),SZ=LZ(
       placeBuilding(T(x0,z0),nb);return true;}}
   return false;}
 function upgradeZoned(t,d){const b=t.b;b.level++;if(expandLot(t,d))return;
-  if(b.des&&b.auto||!b.des&&!b.custom&&!b.spec&&kenMode==='off'){b.des=true;b.auto=true;b.d=autoDesign(b);b.floors=b.d.fl;rebuild(t);return;}
+  if(b.des&&b.auto||!b.des&&!b.custom&&!b.spec&&kenMode==='off'){b.des=true;b.auto=true;b.d=autoDesign(b);b.floors=b.d.fl;bizPick(t,b);/* the bigger building may open as a new business */rebuild(t);return;}
   const st=b.style;Object.assign(b,defaultBuilding(b.zone,b.level));if(st)b.style=st;rebuild(t);}
 
 const zTitle=b=>{const lv=b.level||1,big=LX(b)*LZ(b)>1;if(b.lux)return['Villa','Luxury condominium','Condominium tower'][lv-1]||'Villa';if(b.off)return'Office building';
@@ -2102,7 +2114,7 @@ function joinWarp(t,out,i0,j0){if(!t.road||t.cv||t.water||t._ramp||t.ix||t.rt===
       const u2=Math.sign(u)*a2;if(ns)P.setX(k,X+u2);else P.setZ(k,Z+u2);}
     P.needsUpdate=true;g.computeVertexNormals();e[0]=g;}};f(out.road.slice(i0));if(out.bdet)f(out.bdet.slice(j0));}
 function drivewayParts(t,out){if(!t.road||t.cv||t.ix||t._ramp||t.water||t.rt==='h')return;const m=roadMask(t);if(m!==5&&m!==10)return;const X=wx(t.x),Z=wx(t.z),C=roadGeo(t).C;
-  for(const g of gateSpots()){const fx=g.x+g.ox*.5,fz=g.z+g.oz*.5;if(Math.floor(fx+N/2)!==t.x||Math.floor(fz+N/2)!==t.z)continue;if(m===5&&Math.abs(g.ox)<.5||m===10&&Math.abs(g.oz)<.5)continue;
+  for(const g of gateSpotsAt(t)){const fx=g.x+g.ox*.5,fz=g.z+g.oz*.5;if(Math.floor(fx+N/2)!==t.x||Math.floor(fz+N/2)!==t.z)continue;if(m===5&&Math.abs(g.ox)<.5||m===10&&Math.abs(g.oz)<.5)continue;
     const dep=.5-C,cx=g.x+g.ox*dep/2,cz=g.z+g.oz*dep/2,w=g.w+.06,sx=Math.abs(g.ox)>.5?dep:w,sz=Math.abs(g.ox)>.5?w:dep;
     out.road.push([RB(sx,.0108,sz,cx,.008,cz),0xa9a397]);// concrete apron, flush with the sidewalk top, kerb dropped to the road
     out.road.push([RB(Math.abs(g.ox)>.5?.012:w,.004,Math.abs(g.ox)>.5?w:.012,g.x+g.ox*(dep-.006),.0145,g.z+g.oz*(dep-.006)),0x8e887c]);}}
@@ -3381,9 +3393,17 @@ const ldims=b=>[b.lw||b.size||1,b.ld||b.size||1];
 /* gate in the front fence of services with vehicles: [local x of its centre, width] (front = +z, the side facing the road) */
 // gate mouths of fenced service lots (world centre, outward direction, width): street lamps and poles keep out of them
 let _gsT=-1e9,_gsL=[];function gateSpots(){const now=performance.now();if(now-_gsT<400)return _gsL;_gsT=now;_gsL=[];if(!G)return _gsL;
-  for(const t of G.tiles){const b=t.b;if(!b||t.ref!=null||!SGATE[b.kind]&&b.kind!=='fire'&&b.kind!=='firehq'||b.uc)continue;const S2=b.size||1,H2=S2/2,r=b.rot||0,c=Math.cos(r),sn=Math.sin(r),cx=wx(t.x)+(S2-1)/2,cz=wx(t.z)+(S2-1)/2;
+  for(const t of G.tiles){const b=t.b;if(!b||t.ref!=null||b.uc)continue;
+    // a shop's, factory's or house's own driveway (dropped kerb across the sidewalk, nothing standing in it)
+    if(b.zone){const LT=zLotC(b);if(LT){const r=b.rot||0,c=Math.cos(r),sn=Math.sin(r),Ld=qturn(b)?LX(b):LZ(b),H2=Ld/2,cx=wx(t.x)+(LX(b)-1)/2,cz=wx(t.z)+(LZ(b)-1)/2;_gsL.push({x:cx+LT.ax*c+H2*sn,z:cz-LT.ax*sn+H2*c,ox:sn,oz:c,w:LT.w,zl:1});}continue;}
+    if(!SGATE[b.kind]&&b.kind!=='fire'&&b.kind!=='firehq')continue;const S2=b.size||1,H2=S2/2,r=b.rot||0,c=Math.cos(r),sn=Math.sin(r),cx=wx(t.x)+(S2-1)/2,cz=wx(t.z)+(S2-1)/2;
     for(const[gx,gw]of b.kind==='firehq'?[[-.395,.79],[.225,.45]]:[SGATE[b.kind]||[0,.72]])_gsL.push({x:cx+gx*c+H2*sn,z:cz-gx*sn+H2*c,ox:sn,oz:c,w:gw});}return _gsL;}
-const gateBlocked=(x,z)=>gateSpots().some(g=>{const dx=x-g.x,dz=z-g.z,out=dx*g.ox+dz*g.oz,al=Math.abs(dx*g.oz-dz*g.ox);return out>-.05&&out<.75&&al<g.w/2+.07;});
+// (looked up by tile: with every house's driveway in the list a scan of all of them was too slow for the street parking pass)
+let _gbL=null,_gbM=null;const gateBlocked=(x,z)=>{const L=gateSpots();if(_gbL!==L){_gbL=L;_gbM=new Map();for(const g of L){const k=Math.floor(g.x+g.ox*.35+N/2)+','+Math.floor(g.z+g.oz*.35+N/2);(_gbM.get(k)||_gbM.set(k,[]).get(k)).push(g);}}
+  const tx=Math.floor(x+N/2),tz=Math.floor(z+N/2);for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const A=_gbM.get((tx+dx)+','+(tz+dz));if(A&&A.some(gb0(x,z)))return true;}return false;};
+// the driveways in front of one road tile (by tile: a scan of every house's driveway for every road piece slowed loading)
+let _gtL=null,_gtM=null;function gateSpotsAt(t){const L=gateSpots();if(_gtL!==L){_gtL=L;_gtM=new Map();for(const g of L){const k=Math.floor(g.z+g.oz*.5+N/2)*N+Math.floor(g.x+g.ox*.5+N/2);(_gtM.get(k)||_gtM.set(k,[]).get(k)).push(g);}}return _gtM.get(key(t))||[];}
+const gb0=(x,z)=>g=>{const dx=x-g.x,dz=z-g.z,out=dx*g.ox+dz*g.oz,al=Math.abs(dx*g.oz-dz*g.ox);return out>-.05&&out<.75&&al<g.w/2+.07;};
 const YARDG=new Map();
 // fire headquarters: five engine bays along the front of the apparatus hall (local x of each door), and the hall's front wall
 const FHQ_BAY=[-.63,-.4,-.17,.06,.29],FHQ_DZ=.45;
@@ -4425,6 +4445,24 @@ const BIZ=[
   ['office','Megawhirled Corp','#263238','#80cbc4','tower'],['office','PLDTee','#b71c1c','#ffffff','signal'],
   ['hotel','Shangri-Lah Hotel','#3e2723','#ffd54f','tower'],['hotel','Marry-Yacht Hotel','#1a237e','#ffffff','tower'],['hotel','Sofitell Manila','#212121','#e0c068','tower'],
   ['res','Avido Towers','#455a64','#ffffff','tower'],['res','Rockwall Residences','#5d4037','#ffffff','tower'],['res','Megawhirled Lofts','#263238','#b2dfdb','tower'],['res','SMDCee Breeze Residences','#00695c','#ffffff','tower'],
+  // more of each kind, so a street of shops is not the same few names over and over (Build 126)
+  ['food',"Max's Restawrant",'#b71c1c','#ffffff','leg'],['food',"Shakie's Pizza",'#1a237e','#ffca28','pizza'],['food','Yellow Cabbie Pizza','#fbc02d','#212121','pizza'],['food','Bonchun Chicken','#212121','#ff7043','leg'],
+  ['food','Popeyez Louisiana','#e65100','#ffffff','leg'],['food','Tokyo Tokyoh','#c62828','#ffffff','bowl'],['food','Army Navvy Burger','#33691e','#ffffff','burger'],['food',"Mang Pandoy's Ihaw",'#4e342e','#ffb74d','leg'],
+  ['food','Kuya Jhun Lomi House','#00695c','#fff59d','bowl'],['food',"Aling Rosa's Karinderya",'#6d4c41','#fff3e0','bowl'],['food','Sbarrow Pasta','#2e7d32','#ffffff','pizza'],['food','Tapa Kingz','#bf360c','#ffecb3','bowl'],
+  ['coffee','Coffee Beanery','#4a148c','#ffffff','cup'],['coffee',"Dunkin' Dunuts",'#e91e63','#ffe0b2','cup'],['coffee','J. Coffey','#263238','#ffcc80','cup'],['coffee','Tim Horten Brews','#8d1c1c','#ffffff','cup'],
+  ['bakery','Panaderya ni Nena','#a1887f','#ffffff','bread'],["bakery","Julie's Bakeshoppe",'#d84315','#ffffff','bread'],['bakery','Krispy Kreem','#1b5e20','#ffffff','cake'],
+  ['conv','Lawsun Station','#0d47a1','#ffffff','store'],['conv','Uncle Johnz','#e65100','#ffffff','store'],['conv','Circle-Kay','#c62828','#ffffff','store'],['conv','Sari-Sari ni Ate Lorna','#00897b','#ffffff','store'],
+  ['pharma','Generica Pharmacy','#2e7d32','#ffffff','pill'],['pharma','South Star Drugz','#e53935','#ffffff','pill'],['pharma','The Generics Farmacy','#1565c0','#ffffff','pill'],
+  ['bank','BPEye Bank','#b71c1c','#ffd54f','coin'],['bank','UnionBonk','#e65100','#ffffff','coin'],['bank','ChinaBonk','#880e4f','#ffffff','coin'],['bank','RCBee Bank','#1a237e','#ffffff','coin'],
+  ['super','Waltermarkt','#c62828','#ffffff','cart'],['super','Shopwhys','#2e7d32','#ffffff','cart'],['super','Gaisanoh Grocery','#0277bd','#ffeb3b','cart'],
+  ['clothes','Forever 22','#212121','#fdd835','shirt'],['clothes','Zarra','#000000','#ffffff','shirt'],['clothes','Bayoh','#6a1b9a','#ffffff','shirt'],['clothes','Folded & Hanged','#5d4037','#ffffff','shirt'],
+  ['elec','Octagone Computers','#283593','#ffffff','phone'],['elec','Silicon Valle','#00838f','#ffffff','phone'],['elec','Anson Appliances','#c62828','#ffffff','plug'],
+  ['hw','True Valyu','#c62828','#ffffff','wrench'],['hw','CW Homedepote','#ef6c00','#ffffff','wrench'],['hw','Citihardwear','#1565c0','#ffffff','wrench'],
+  ['svc','Washtub Laundry','#00acc1','#ffffff','drop'],["svc","Gold's Gim",'#212121','#ffd54f','dumbbell'],["svc","Bruno's Barberz",'#b71c1c','#ffffff','scissors'],['svc','Ideal Visionz Optical','#1565c0','#ffffff','drop'],['svc','Nail Spa-ce','#ec407a','#ffffff','scissors'],
+  ['dept','Landmarc Dept. Store','#b71c1c','#ffffff','bag'],['dept','Gaisanoh Mall','#0d47a1','#ffffff','bag'],
+  ['office','Ayalah Corp','#004d40','#ffffff','tower'],['office','JG Summitt','#1a237e','#ffffff','tower'],['office','Sun Lifeline','#f9a825','#212121','arrow'],['office','Philam Lyfe','#c62828','#ffffff','arrow'],
+  ['hotel','Okadah Manila','#4e342e','#ffd54f','tower'],['hotel','Dusit Thanee','#6a1b9a','#ffffff','tower'],['hotel','Hotel Sogoh','#c62828','#ffffff','tower'],
+  ['res','Avalon Heights','#37474f','#ffffff','tower'],['res','Torre Verde','#2e7d32','#ffffff','tower'],
   // industries: [category 'i:kind', name, ...]
   ['i:food','Nestlay Foods','#5d4037','#ffffff','bowl'],['i:food','Universal Robin Foods','#c62828','#ffffff','bowl'],['i:food','Del Monty Cannery','#2e7d32','#ffeb3b','can'],
   ['i:brew','San Miguelito Brewery','#1a237e','#ffd54f','mug'],['i:brew','Red Horsey Brewery','#b71c1c','#ffffff','mug'],
@@ -4435,8 +4473,11 @@ const BIZ=[
   ['i:steel','SteelAzia','#37474f','#ffffff','beam'],['i:steel','Ironcore Mills','#5d4037','#ffcc80','beam'],
   ['i:logi','FedUp Express','#4527a0','#ff9800','box'],['i:logi','LBCee Cargo','#c62828','#ffffff','box'],['i:logi','J&Tee Express','#d32f2f','#ffffff','box'],
   ['i:wood','IKEO Furniture Works','#1565c0','#ffeb3b','chair'],['i:wood','Narra Timber Co.','#6d4c41','#ffffff','tree'],
-  ['i:plast','Tupperwhere Plastics','#00838f','#ffffff','bottle'],['i:cement','Holcimm Cement','#616161','#ffffff','beam']];
-const BIZ_COLS=4,BIZ_ROWS=Math.ceil(BIZ.length/BIZ_COLS),BIZ_W=512,BIZ_H=102;
+  ['i:plast','Tupperwhere Plastics','#00838f','#ffffff','bottle'],['i:cement','Holcimm Cement','#616161','#ffffff','beam'],
+  ['i:food','Monde Nissinn Foods','#d32f2f','#ffffff','bowl'],['i:brew','Tandaay Distillery','#4e342e','#ffd54f','mug'],['i:textile','Bayoh Garments','#6a1b9a','#ffffff','shirt'],['i:elec','Amkore Tech','#1565c0','#ffffff','chip'],
+  ['i:auto','Mitsubeeshi Parts','#c62828','#ffffff','gear'],['i:chem','Pilipinas Shellac','#fbc02d','#c62828','drop'],['i:steel','Puyat Steelz','#455a64','#ffffff','beam'],['i:logi','DHLee Logistics','#fdd835','#c62828','box'],
+  ['i:logi','2GOH Freight','#0d47a1','#ffffff','box'],['i:wood','Mabuhay Lumber','#5d4037','#ffffff','tree'],['i:plast','Plastikmaster','#2e7d32','#ffffff','bottle'],['i:cement','Eagle Cementz','#455a64','#ffeb3b','beam']];
+const BIZ_COLS=8,BIZ_ROWS=Math.ceil(BIZ.length/BIZ_COLS),BIZ_W=512,BIZ_H=102;
 // small pictograms for the signs (drawn centred at 0,0, size s, colour c)
 function bizGlyph(g,k,s,c){g.fillStyle=c;g.strokeStyle=c;g.lineWidth=s*.16;g.lineCap='round';g.lineJoin='round';const B=()=>g.beginPath(),F=()=>g.fill(),S=()=>g.stroke();
   switch(k){
@@ -4494,6 +4535,19 @@ const bizList=cat=>BIZ.map((b,i)=>[b,i]).filter(([b])=>b[0]===cat).map(([,i])=>i
 // the business on a zoned lot, chosen once from its seed (the same building always keeps the same shop or company)
 const IKINDS1=['logi','wood','plast','textile','food'],IKINDS2=['food','brew','textile','elec','auto','chem','steel','logi','wood','plast','cement'];
 function indKind(b){if(b.d&&b.d.ik)return b.d.ik;const L=(b.level||1)===1?IKINDS1:IKINDS2;return L[Math.floor(hrand(b,331)*L.length)];}
+/* the business a new zoned building opens: never the same brand as another within about 8 tiles (one block and the next),
+   and not the same kind of shop as the ones right beside it when another kind will do, as on a real high street */
+function bizPick(t,b){const d=b.d;if(!d||d.biz!=null)return;const cats=bizCats(b);if(!cats)return;const near=new Map(),side=new Set();
+  for(let dz=-8;dz<=8+LZ(b);dz++)for(let dx=-8;dx<=8+LX(b);dx++){const q=T(t.x+dx,t.z+dz);if(!q||!q.b||q.ref!=null||q.b===b||!q.b.zone)continue;const i=bizOf(q.b);if(i==null)continue;near.set(i,(near.get(i)||0)+1);
+    if(dx>=-2&&dz>=-2&&dx<=LX(b)+1&&dz<=LZ(b)+1)side.add(BIZ[i][0]);}
+  const h=hrand(b,337),hc=hrand(b,339),order=cats.map((c,i)=>cats[(i+Math.floor(hc*cats.length))%cats.length]);
+  for(const pass of[0,1,2])for(const c of order){if(pass===0&&side.has(c)&&new Set(cats).size>1)continue;const L=bizList(c);if(!L.length)continue;
+    for(let j=0;j<L.length;j++){const i=L[(j+Math.floor(h*L.length))%L.length];if(pass<2&&near.has(i))continue;d.biz=i;return;}}
+  let best=null,bn=1e9;for(const c of cats)for(const i of bizList(c)){const n=near.get(i)||0;if(n<bn){bn=n;best=i;}}if(best!=null)d.biz=best;}
+function bizCats(b){const z=b.zone,lv=b.level||1,d=b.d||{};
+  if(z==='I')return['i:'+indKind(b)];if(z==='C'&&b.off)return['office'];
+  if(z==='C')return lv===1?(d.park?['food','food','super','hw']:['food','food','coffee','bakery','conv','conv','pharma','bank','clothes','elec','hw','svc']):lv===2?['clothes','elec','bank','super','dept','food']:['office','office','hotel','bank'];
+  if(z==='R'&&(lv===3||(b.lux&&lv>1)))return['res'];return null;}
 function bizOf(b){const z=b.zone,lv=b.level||1,d=b.d||{},h=hrand(b,337);let cats;
   if(d.biz!=null&&BIZ[d.biz])return d.biz;
   if(z==='I'){const L=bizList('i:'+indKind(b));return L.length?L[Math.floor(h*L.length)]:null;}
@@ -4825,7 +4879,7 @@ function placeBuilding(t,b,instant){
   FLOWC=null;/* outlets change the dirty-water map */
   try{Disaster.clearRuins(wx(t.x)-.5,wx(t.z)-.5,wx(t.x)+LX(b)-.5,wx(t.z)+LZ(b)-.5);}catch(e){}/* rubble of a lost building is cleared first */
   lampsDirty=true;lotRoadsDirty(t,b);// benches and planters step away from the new frontage
-  t.b=b; t.tree=false; t.zone=b.zone||null;markDirty(t);if(b.seed==null)b.seed=Math.random()*1000;if(b.kind==='train'||b.kind==='metro')for(const n of stationTilesAround(t))if(n.rail||n.metro)markDirty(n);
+  t.b=b; t.tree=false; t.zone=b.zone||null;markDirty(t);if(b.seed==null)b.seed=Math.random()*1000;if(b.zone&&b.auto&&!b.custom)bizPick(t,b);_gsT=-1e9;/* its driveway counts at once */if(b.kind==='train'||b.kind==='metro')for(const n of stationTilesAround(t))if(n.rail||n.metro)markDirty(n);
   for(let dz=0;dz<LZ(b);dz++)for(let dx=0;dx<LX(b);dx++){const n=T(t.x+dx,t.z+dz);if(n!==t){n.ref=key(t);n.tree=false;n.zone=null;drawTile(n);}}
   const k=key(t),o=objs[k]||(objs[k]={});
   if(o.b){scene.remove(o.b);if(b.zone)disposeGroup(o.b);o.b=null;}
@@ -4835,7 +4889,7 @@ function placeBuilding(t,b,instant){
   drawTile(t);dirty=true;parkT=0;
 }
 function rebuild(t){const o=objs[key(t)]||(objs[key(t)]={});if(o.b&&!(t.b&&t.b.zone))disposeSigns(o.b);if(t.b&&t.b.zone){if(o.b){scene.remove(o.b);disposeGroup(o.b);o.b=null;}if(o.site)consEnd(o);delete t.b.uc;o.baked=true;o.grow=1;markDirty(t);dirty=true;return;}if(o.b){scene.remove(o.b);}o.b=buildMesh(t);scene.add(o.b);dirty=true;}
-function removeBuilding(t){
+function removeBuilding(t){_gsT=-1e9;
   FLOWC=null;
   if(t.ref!=null)t=G.tiles[t.ref];lampsDirty=true;if(t.b)lotRoadsDirty(t,t.b);// street furniture and the paved frontage in front of the lot are re-laid
   if(!t.b)return;if(t.b.kind==='train'||t.b.kind==='metro'){const b0=t.b;setTimeout(()=>{for(const n of stationTilesAround({x:t.x,z:t.z,b:b0}))if(n.rail||n.metro)markDirty(n);},0);}
@@ -5375,7 +5429,7 @@ for(const v of VTYPES){let[ssx,ssl]=v.o.model?(v.id==='bus'?[.7,1]:[.92,1]):VSCA
     if(fx<.995||H1<H0-.001){for(const P of v.trl?[v.P,v.trl]:[v.P])for(const k in P)for(const e of P[k]){e[0].scale(fx,1,1);if(H1<H0-.001)lowY(e[0]);}ssx*=fx;}}}
   v.L=v.o.L*ssl;v.ly=v.o.lightY*ssl*fy;v.fxs=(v.o.fx||(v.id==='bus'||v.id==='truck'||v.id==='semi'?1.2:1))*ssx;v.meshes=[];
   if(v.trl){v.tmeshes=[];v.tLa=SEMI_AX;v.Lg=v.o.L*ssl+2*(.06+.544-SEMI_KP);for(const k in MATS){if(!(v.trl[k]||[]).length)continue;const m=new THREE.InstancedMesh(mergeG(v.trl[k]),MATS[k],v.n);m.castShadow=(k==='paint'||k==='det');m.frustumCulled=false;m.count=0;scene.add(m);v.tmeshes.push(m);v['t'+k]=m;}}
-  for(const k in MATS){if(!(v.P[k]||[]).length)continue;const m=new THREE.InstancedMesh(mergeG(v.P[k]),v.o.model&&MATS_M[k]?MATS_M[k]:MATS[k],v.n+(v.id==='bus'?TB_MAX:0)+(v.id==='sedan'||v.id==='hatch'?LOTCX:0));m.castShadow=(k==='paint'||k==='det');m.frustumCulled=false;scene.add(m);v.meshes.push(m);v[k]=m;}
+  for(const k in MATS){if(!(v.P[k]||[]).length)continue;const m=new THREE.InstancedMesh(mergeG(v.P[k]),v.o.model&&MATS_M[k]?MATS_M[k]:MATS[k],v.n+(v.id==='bus'?TB_MAX:0)+(v.id==='sedan'||v.id==='hatch'?LOTCX:['suv','MPV','pickup'].includes(v.id)?12:0));m.castShadow=(k==='paint'||k==='det');m.frustumCulled=false;scene.add(m);v.meshes.push(m);v[k]=m;}
   v.tl=lampSpot(v.tail,-1);v.hl=lampSpot(v.head,1);v.ttl=lampSpot(v.ttail,-1);
   for(let i=0;i<v.n;i++){v.paint.setColorAt(i,new THREE.Color(v.cols[i%v.cols.length]));if(v.tail)v.tail.setColorAt(i,new THREE.Color(1,1,1));
     cars.push({v,i,col:new THREE.Color(v.cols[i%v.cols.length]),prev:null,a:null,b:null,p:0,sp:v.sp*rnd(.85,1.15)*VSPD,pos:new THREE.Vector3(),yaw:0,brake:false});}
@@ -5390,7 +5444,7 @@ const addM=(map,color)=>new THREE.MeshBasicMaterial({map,color,transparent:true,
 const beamG=new THREE.PlaneGeometry(.42,.8).rotateX(-Math.PI/2);beamG.translate(0,0,.4);
 // lamp glows: one slot per car, plus one per bus at the bus terminals (they used car 0's slot, so car 0's lights showed at a
 // terminal bus)
-const LCAP=CARS+TB_MAX;
+const ZLMAX=10,LCAP=CARS+TB_MAX+ZLMAX;// (the last slots: cars driving in and out of car parks)
 const beams=new THREE.InstancedMesh(beamG,addM(beamTex,0xffe8b8),LCAP);
 const flareG=mergeG([[new THREE.PlaneGeometry(.07,.05).translate(-.047,0,0),0xffffff],[new THREE.PlaneGeometry(.07,.05).translate(.047,0,0),0xffffff]]);
 const flares=new THREE.InstancedMesh(flareG,addM(flareTex,0xfff2d0),LCAP);
@@ -6189,6 +6243,108 @@ function updateLots(dt0){const now=performance.now()/1000,dt=dt0>0?Math.min(.25,
     if(want&&L.arm<.02){const[bx,bz]=lotW(L,px,pz);Snd.at('barrier',bx,bz,.7);}L.arm+=clamp(want*1.35-L.arm,-1.6*dt,2.2*dt);
     if(na<64){const[ax,az]=lotW(L,px,pz);_lo.position.set(ax,.058,az);_lo.rotation.set(0,L.rot+(dir<0?Math.PI:0),L.arm,'XYZ');_lo.scale.set(len/.2,1,1);_lo.updateMatrix();lotArms.setMatrixAt(na++,_lo.matrix);}}
   lotArms.count=na;lotArms.instanceMatrix.needsUpdate=true;}
+/* ---------- parking at shops, factories and houses: real parked cars, and cars that pull in and drive out (Build 126) ----------
+   Every space of a zoned car park or house driveway holds a parked car (a real car model) or stands empty. How full it is follows
+   the time of day: shops by day and in the evening, factories in working hours, houses at night when people are home. Near the
+   camera every change is driven: a car of the city's traffic drives to the shop, turns in across the dropped kerb and parks
+   nose-in (it leaves the traffic); a parked car backs out, drives to the street, waits for a gap and joins the traffic as one of
+   the city's cars. Away from the camera the car parks simply fill or empty, as nobody is watching there. */
+const ZPK_IDS=['sedan','hatch','suv','MPV','pickup'],ZPK_CAP=1600,ZPK_Y=.0065;
+const zpkM=ZPK_IDS.map(id=>{const v=VTYPES.find(x=>x.id===id);if(!v||!v.P||!v.P.paint)return null;const paint=[],rest=[];for(const k in v.P)for(const[g,c]of v.P[k])(k==='paint'?paint:rest).push([g.clone(),k==='paint'?0xffffff:c]);
+  const I=new THREE.InstancedMesh(mergeG(paint,true),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.35,metalness:.2}),ZPK_CAP),Rm=new THREE.InstancedMesh(mergeG(rest,true),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.6}),ZPK_CAP);
+  I.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(ZPK_CAP*3).fill(1),3);I.count=Rm.count=0;I.castShadow=Rm.castShadow=true;I.receiveShadow=Rm.receiveShadow=true;I.frustumCulled=Rm.frustumCulled=false;scene.add(I);scene.add(Rm);return{v,I,R:Rm};});
+let zLots=new Map(),zlT=0,zpkDirty=true,zlMov=[];const zlStat={dep:0,arr:0,call:0,cancel:0,lost:0,park:0};
+const zHour=()=>(((clock%1)+1)%1)*24;
+// how full a car park is at this hour (share of its spaces)
+function zTarget(L){const h=zHour();if(L.k==='drive')return h>=7.5&&h<17.5?.45:.9;if(L.zone==='I')return h>=6&&h<18?.85:h>=18&&h<22?.35:.15;
+  return h>=9&&h<21?((h>=11&&h<14)||(h>=17&&h<20)?.8:.55):h>=7&&h<9?.25:.05;}
+const zRnd=(a,b)=>{const x=Math.sin(a*12.9898+b*78.233)*43758.5453;return x-Math.floor(x);};
+function zNewCar(L,i,r){const m=L.k==='drive'?[0,1,2,3,4][Math.floor(r*5)]:[0,0,1,1,2,3][Math.floor(r*6)],v=zpkM[m]&&zpkM[m].v;if(!v)return null;return{m,col:new THREE.Color(v.cols[Math.floor(zRnd(r,i)*v.cols.length)])};}
+function zLotsBuild(){if(!G)return;const old=zLots;zLots=new Map();const near=Math.max(12,cam.dist*1.3);
+  for(const t of G.tiles){const b=t.b;if(!b||!b.zone||t.ref!=null||b.uc)continue;const o=objs[key(t)];if(o&&o.grow<1)continue;const LT=zLotC(b);if(!LT)continue;const k=key(t);
+    let L=old.get(k);if(!L||L.LT!==LT||L.b!==b){const r=b.rot||0,c=Math.cos(r),sn=Math.sin(r),cx=wx(t.x)+(LX(b)-1)/2,cz=wx(t.z)+(LZ(b)-1)/2,Ld=qturn(b)?LX(b):LZ(b);
+      const W=(x,z)=>[cx+x*c+z*sn,cz-x*sn+z*c];L={k,t,b,LT,k2:LT.k,zone:b.zone,r,W,n:[sn,c],H:Ld/2,occ:[],next:2+Math.random()*6};L.k=LT.k;L.key=k;
+      const tf=zTarget(L);LT.st.forEach((_,i)=>{const h=zRnd(b.seed||1,i);L.occ.push(h<tf?zNewCar(L,i,zRnd(h,7)):null);});
+      // the street in front of the driveway: a straight stretch of ordinary road (not a junction, ramp or expressway)
+      const[gx,gz]=W(LT.ax,L.H),ft=T(Math.floor(gx+sn*.5+N/2),Math.floor(gz+c*.5+N/2));L.G=[gx,gz];
+      L.ft=ft&&ft.road&&!ft.ix&&!ft.cv&&!ft._ramp&&ft.rt!=='h'&&!ft.el&&!isJn(ft)&&((roadMask(ft)===5&&Math.abs(sn)>.5)||(roadMask(ft)===10&&Math.abs(c)>.5))?ft:null;zpkDirty=true;}
+    zLots.set(L.key,L);
+    // away from the camera the car park just fills or empties to the hour's level
+    if(Math.hypot(L.G[0]-cam.tx,L.G[1]-cam.tz)>near*1.6&&!zlMov.some(m=>m.L===L)){const tf=zTarget(L),n=L.occ.length,want=Math.round(tf*n);let have=L.occ.filter(Boolean).length;
+      for(let i=0;i<n&&have!==want;i++){const j=(i*7+3)%n;if(have<want&&!L.occ[j]){L.occ[j]=zNewCar(L,j,Math.random());have++;zpkDirty=true;}else if(have>want&&L.occ[j]&&!L.occ[j].res&&!L.occ[j].mv){L.occ[j]=null;have--;zpkDirty=true;}}}}
+  for(const[k,L]of old)if(!zLots.has(k)){zpkDirty=true;if(L.pc){L.pc.pkL=null;}}
+  zlMov=zlMov.filter(m=>zLots.get(m.L.key)===m.L);}
+// the parked cars (a car moving in or out of its space is drawn by the moving cars instead)
+function zpkDraw(){zpkDirty=false;const cnt=zpkM.map(()=>0),M=new THREE.Matrix4(),q=new THREE.Quaternion(),P=new THREE.Vector3(),S=new THREE.Vector3(1,1,1),Y=new THREE.Vector3(0,1,0);
+  for(const L of zLots.values())L.occ.forEach((o,i)=>{if(!o||o.mv||o.res)return;const Z=zpkM[o.m];if(!Z||cnt[o.m]>=ZPK_CAP)return;const st=L.LT.st[i],[x,z]=L.W(st[0],st[1]);P.set(x,ZPK_Y,z);q.setFromAxisAngle(Y,st[2]+L.r);M.compose(P,q,S);const n=cnt[o.m]++;Z.I.setMatrixAt(n,M);Z.R.setMatrixAt(n,M);Z.I.setColorAt(n,o.col);});
+  zpkM.forEach((Z,i)=>{if(!Z)return;Z.I.count=Z.R.count=cnt[i];Z.I.instanceMatrix.needsUpdate=Z.R.instanceMatrix.needsUpdate=true;if(Z.I.instanceColor)Z.I.instanceColor.needsUpdate=true;});}
+// a smooth path through the given points (Catmull-Rom), sampled about every 25 cm; rev marks a stretch driven in reverse
+function zPath(pts,rev,sp){const out=[];if(pts.length<2)return out;const P=[pts[0],...pts,pts[pts.length-1]];
+  for(let i=1;i<P.length-2;i++){const a=P[i-1],b=P[i],c=P[i+1],d=P[i+2],L=Math.hypot(c[0]-b[0],c[1]-b[1]),n=Math.max(1,Math.ceil(L/.01));
+    for(let j=(i===1?0:1);j<=n;j++){const u=j/n,u2=u*u,u3=u2*u,f=(p0,p1,p2,p3)=>.5*(2*p1+(-p0+p2)*u+(2*p0-5*p1+4*p2-p3)*u2+(-p0+3*p1-3*p2+p3)*u3);out.push([f(a[0],b[0],c[0],d[0]),f(a[1],b[1],c[1],d[1]),rev,sp]);}}
+  return out;}
+// lane centre in front of the lot for a direction of travel D (unit, along the road): right of D is the lane's side, as in pathAt
+function zLane(L,D){const ft=L.ft,R=rtOf(ft),k=R.lanes>1?R.lanes-1:0,lo=R.lo[k]||R.lo[0],c0=[L.G[0]+L.n[0]*.5,L.G[1]+L.n[1]*.5];return{p:[c0[0]-D[1]*lo,c0[1]+D[0]*lo],lane:k,lo};}
+// the two directions along the road in front, and which of them keeps the lot on its right (the near lane)
+function zDirs(L){const n=L.n,A=[n[1],-n[0]],B=[-n[1],n[0]];const near=(-A[1])*(-n[0])+A[0]*(-n[1])>0?A:B;return{near,far:near===A?B:A};}
+const zLocal=(L,x,z)=>L.W(x,z);
+// the way in from the street to space i (forward), and out of it (backing out, then forward to the street)
+function zInPts(L,i){const st=L.LT.st[i],ax=L.LT.ax,H=L.H,P=[];if(L.k==='drive'){P.push(zLocal(L,ax,H-.01),zLocal(L,ax,(H+st[1])/2),zLocal(L,st[0],st[1]));return P;}
+  P.push(zLocal(L,ax,H-.01),zLocal(L,ax,st[1]+.13),zLocal(L,ax-.07,st[1]+.03),zLocal(L,st[0]+.04,st[1]),zLocal(L,st[0],st[1]));return P;}
+function zOutPts(L,i){const st=L.LT.st[i],ax=L.LT.ax,H=L.H;if(L.k==='drive')return{rev:[zLocal(L,st[0],st[1]),zLocal(L,ax,(H+st[1])/2),zLocal(L,ax,H-.01)],fwd:null};
+  return{rev:[zLocal(L,st[0],st[1]),zLocal(L,st[0]+.14,st[1]),zLocal(L,ax+.01,st[1]-.05),zLocal(L,ax,st[1]-.1)],fwd:[zLocal(L,ax,st[1]-.1),zLocal(L,ax,st[1]-.03),zLocal(L,ax,H-.01)]};}/* straight back until the nose is out between the next cars, then swing */
+function zFreeCar(v,active){for(let k=0;k<Math.min(active,CARS);k++){const c=cars[k];if(c.v!==v||!c.a||c.emerg||c.thru||c.line||c.pkL||SVCV[c.v.id]||c.shown===false)continue;if(!tileSeen(c.a))return c;}return null;}
+function zRoadClear(L,R0){for(const dx of[-1,0,1])for(const dz of[-1,0,1]){const A=carsOnTile&&carsOnTile.get((L.ft.z+dz)*N+L.ft.x+dx);if(A)for(const o of A)if(o.pos&&Math.hypot(o.pos.x-R0[0],o.pos.z-R0[1])<.5)return false;}return true;}
+// start: a parked car leaves (needs an off-screen car of the same kind in the city's traffic to become, and somewhere to drive)
+function zDepart(L,i,active){const o=L.occ[i],Z=zpkM[o.m];if(!L.ft||!Z)return false;const v=Z.v;if(v.cnt>=v.paint.instanceMatrix.count-1)return false;const tc=zFreeCar(v,active);if(!tc)return false;
+  const dr=zDirs(L),dest=pickDest(L.ft,false);let rt=null,D=null;for(const Dd of[dr.near,dr.far]){const nx=T(L.ft.x+Math.round(Dd[0]),L.ft.z+Math.round(Dd[1]));if(!nx||!nx.road)continue;const r2=dest&&dest!==nx?route(nx,dest,6000):[nx];if(r2&&r2.length){rt=[L.ft].concat(r2);D=Dd;break;}}if(!rt)return false;
+  const ln=zLane(L,D),O=zOutPts(L,i),K=[L.G[0]+L.n[0]*(.5-roadGeo(L.ft).C+.02),L.G[1]+L.n[1]*(.5-roadGeo(L.ft).C+.02)];let path;
+  if(L.k==='drive'){// back out into the lane, the rear swinging the opposite way to the way it will drive, then drive off
+    const Lp=[ln.p[0]-D[0]*.13,ln.p[1]-D[1]*.13];path=zPath([...O.rev,K,[(K[0]+Lp[0])/2-D[0]*.03,(K[1]+Lp[1])/2-D[1]*.03],Lp],true,.05).concat(zPath([Lp,[Lp[0]+D[0]*.2,Lp[1]+D[1]*.2]],false,.12));}
+  else{const Lp=[ln.p[0]+D[0]*.12,ln.p[1]+D[1]*.12];path=zPath(O.rev,true,.045).concat(zPath([...O.fwd,K,[(K[0]+ln.p[0])/2+D[0]*.03,(K[1]+ln.p[1])/2+D[1]*.03],Lp],false,.1));}
+  o.mv=true;zpkDirty=true;zlMov.push({L,i,dep:true,v,col:o.col.clone(),path,s:0,sp:0,tc,rt,D,ln,K,wait:0});return true;}
+// start: send a car of the city's traffic here (it drives a real route to this street, turns in and parks)
+function zCall(L,i,active){if(!L.ft)return false;const ids=new Set(ZPK_IDS);for(let k=0,n=Math.min(active,CARS);k<n;k++){const c=cars[(k*7+Math.floor(Math.random()*n))%n];
+    if(!ids.has(c.v.id)||!c.a||!c.b||c.emerg||c.thru||c.line||c.pkL||c.done||tileSeen(c.a)||c.a.rt==='h'||c.a.ix)continue;const r2=route(c.b,L.ft,4000);if(!r2||r2.length<2||r2.length>40)continue;
+    c.route=[c.a].concat(r2);c.ri=0;c.pkL=L;c.pkT=90;L.pc=c;L.pend=i;L.occ[i]={res:true};zlStat.call++;return true;}return false;}
+function updateZLots(dt,active){if(!G||!HASCARS)return;zlT-=dt;if(zlT<=0||!zLots.size&&zlT<-1){zlT=2;zLotsBuild();}
+  const near=Math.max(12,cam.dist*1.3);let pendN=0;for(const L of zLots.values())if(L.pc)pendN++;
+  for(const L of zLots.values()){
+    // a car on its way here: turn in when it reaches the driveway (4-9 m before it), or give up if it went elsewhere or took too long
+    if(L.pc){const c=L.pc;c.pkT-=dt;let take=false;
+      if((c.a===L.ft||c.b===L.ft)&&c.pos){const u=[c.pos.x-L.G[0]-L.n[0]*.5,c.pos.z-L.G[1]-L.n[1]*.5],Dv=[Math.sin(c.yaw),Math.cos(c.yaw)],al=u[0]*Dv[0]+u[1]*Dv[1];if(al>-.38&&al<-.12)take=true;else if(al>=-.12){c.pkL=null;L.pc=null;L.occ[L.pend]=null;zlStat.cancel++;}}
+      else if(c.pkT<=0||c.pkL!==L||!c.a){c.pkL=null;L.pc=null;if(L.occ[L.pend]&&L.occ[L.pend].res)L.occ[L.pend]=null;zlStat.cancel++;}
+      if(take){const i=L.pend,Dv=[Math.sin(c.yaw),Math.cos(c.yaw)],P0=[c.pos.x,c.pos.z],ln=zLane(L,Dv),Lp=[ln.p[0]-Dv[0]*.06,ln.p[1]-Dv[1]*.06],K=[L.G[0]+L.n[0]*(.5-roadGeo(L.ft).C+.02),L.G[1]+L.n[1]*(.5-roadGeo(L.ft).C+.02)];
+        const path=zPath([P0,Lp,[(Lp[0]+K[0])/2+Dv[0]*.02,(Lp[1]+K[1])/2+Dv[1]*.02],K,...zInPts(L,i)],false,.1);
+        zlStat.arr++;zlMov.push({L,i,dep:false,v:c.v,col:c.col.clone(),path,s:0,sp:Math.min(.3,c.cur||.2),wait:0});c.a=null;c.route=null;c.pkL=null;L.pc=null;}}
+    if(!L.ft)continue;const dn=Math.hypot(L.G[0]-cam.tx,L.G[1]-cam.tz);if(dn>near)continue;
+    L.next-=dt;if(L.next>0||zlMov.length+pendN>=ZLMAX||L.pc||zlMov.some(m=>m.L===L))continue;
+    // shops turn over all day, houses rarely: the next event in 6-20 s (shops) or 15-50 s (houses, factories)
+    L.next=L.k==='drive'||L.zone==='I'?15+Math.random()*35:6+Math.random()*14;
+    const n=L.occ.length,want=Math.round(zTarget(L)*n),have=L.occ.filter(Boolean).length,full=L.occ.map((o,i)=>o&&!o.res&&!o.mv?i:-1).filter(i=>i>=0),empty=L.occ.map((o,i)=>o?-1:i).filter(i=>i>=0);
+    const churn=L.k==='drive'?.15:L.zone==='I'?.2:.5;let goOut=have>want||(have===want&&full.length&&Math.random()<churn*.5);
+    if(goOut&&full.length){zDepart(L,full[Math.floor(Math.random()*full.length)],active);}
+    else if((have<want||Math.random()<churn*.5)&&empty.length){if(zCall(L,empty[Math.floor(Math.random()*empty.length)],active))pendN++;}}
+  // the cars moving in and out of the spaces
+  for(const m of zlMov){const P=m.path;if(m.s>=P.length-1){m.done=true;continue;}const i0=Math.floor(m.s),q=P[i0],q1=P[Math.min(P.length-1,i0+1)];
+    // speed: the stretch's own pace, slowing for the stops (where it changes from reverse to forward and at the end)
+    let stopAt=P.length-1;for(let j=i0+1;j<P.length;j++)if(P[j][2]!==q[2]){stopAt=j;break;}let dist=0;for(let j=i0;j<stopAt&&j<i0+60;j++)dist+=Math.hypot(P[j+1][0]-P[j][0],P[j+1][1]-P[j][1]);
+    let tgt=Math.min(q[3],Math.sqrt(2*.12*dist)+.01);
+    // leaving: wait at the kerb for a gap in the traffic
+    if(m.dep&&!m.entered){const dK=Math.hypot(q[0]-m.K[0],q[1]-m.K[1]);if(dK<.05){const fc=zRoadClear(m.L,[m.L.G[0]+m.L.n[0]*.5,m.L.G[1]+m.L.n[1]*.5])&&zFreeCar(m.v,active);if(!fc){tgt=0;m.sp=0;}else{m.entered=true;m.tc=fc;}}}
+    m.sp+=clamp(tgt-m.sp,-.5*dt,.25*dt);let adv=m.sp*dt;let s=m.s;while(adv>0&&s<P.length-1){const j=Math.floor(s),a=P[j],b=P[j+1],sl=Math.hypot(b[0]-a[0],b[1]-a[1])||1e-4,rem=(1-(s-j))*sl;if(adv<rem){s+=adv/sl;adv=0;}else{adv-=rem;s=j+1;}}m.s=s;
+    const j=Math.min(P.length-2,Math.floor(s)),a=P[j],b=P[j+1],u=s-j,x=a[0]+(b[0]-a[0])*u,z=a[1]+(b[1]-a[1])*u;let yaw=Math.atan2(b[0]-a[0],b[1]-a[1])+(a[2]?Math.PI:0);
+    if(m.yaw!=null){let d=yaw-m.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));yaw=m.yaw+d*Math.min(1,dt*10);}m.yaw=yaw;m.x=x;m.z=z;
+    const t0=T(Math.floor(x+N/2),Math.floor(z+N/2)),v=m.v;let y=ZPK_Y;if(t0&&t0.road){const lat=Math.abs((x-wx(t0.x))*m.L.n[0]+(z-wx(t0.z))*m.L.n[1]);y=lat>roadGeo(t0).C?.0188:.0125;/* across the sidewalk on the driveway apron */}if(v.cnt>=v.paint.instanceMatrix.count)continue;
+    // drawn as a car with its own lamp slot: headlights and tail lights at night, brake lights when it slows or waits
+    const pc=m.pc||(m.pc={v,col:m.col,pos:new THREE.Vector3(),yaw:0,brake:false,_bs:.6});pc.pos.set(x,y,z);pc.yaw=yaw;pc.brake=m.sp<.03||tgt<m.sp-.01;
+    dummy.position.set(x,y,z);dummy.rotation.set(0,yaw,0);dummy.scale.set(1,1,1);const slot=CARS+TB_MAX+zlMov.indexOf(m);if(slot<LCAP)setCar(pc,slot,false);
+    // arrived at the end: a parked car now; or out on the street: it is one of the city's cars from here on
+    if(m.s>=P.length-1.001){m.done=true;if(!m.dep){m.L.occ[m.i]={m:ZPK_IDS.indexOf(v.id),col:m.col};zpkDirty=true;zlStat.park++;}
+      else{let c=m.tc;if(!c||(c.a&&tileSeen(c.a))||c.pkL||c.emerg||!c.a)c=zFreeCar(v,active)||(m.tc&&!m.tc.emerg&&!m.tc.pkL?m.tc:null);/* (one of the city's cars that nobody is looking at becomes this car) */if(c&&c.v===v&&!c.pkL&&!c.emerg){const ft=m.L.ft,D=m.D,nx=m.rt[1];c._hv=false;navReset(c);c._lx=c._py=c._px=c._hold=null;c._bp=c._br=c._vs=c._va=c._yr=c._cox=c._coz=0;
+          c.a=ft;const pv=T(ft.x-Math.round(D[0]),ft.z-Math.round(D[1]));c.prev=pv&&pv.road?pv:ft;c.b=nx;c.route=m.rt;c.ri=0;c.done=false;c.p=clamp(.5+(x-wx(ft.x))*D[0]+(z-wx(ft.z))*D[1],0,.98);c.lane=m.ln.lane;c.offC=m.ln.lo;c.cur=m.sp;c.col.copy(m.col);c.pos.set(x,.0125,z);c.yaw=yaw;c.bsSp=ft;c.bsK=null;c.bsT=0;c.everShown=true;zlStat.dep++;}else zlStat.lost++;
+        m.L.occ[m.i]=null;zpkDirty=true;}}}
+  zlMov=zlMov.filter(m=>!m.done);if(zpkDirty)zpkDraw();}
 function updateTermBuses(dt){if(!BUSV)BUSV=VTYPES.find(v=>v.id==='bus');
   const terms=[];for(const t of svcRoots())if(t.b&&t.b.kind==='bus'&&t.ref==null&&!(objs[key(t)]&&objs[key(t)].grow<1))terms.push(t);
   const gseen=new Set();for(const t of terms)gateUpdate(t,dt,gseen);for(const[k,A]of gateArms)if(!gseen.has(k)){for(const o of A){scene.remove(o.g);}gateArms.delete(k);}
@@ -6423,7 +6579,7 @@ function updateCars(dt){
   }
   NFt-=dt;if(NFt<=0){NFt=3;scene.traverse(o=>{const g=o.geometry;if(g&&g.attributes&&g.attributes.normal&&!g.userData.nf){g.userData.nf=1;fixNormals(g);}});}
   TRAFt-=dt;if(TRAFt<=0){TRAFt=1;for(let i=0;i<TRAF.length;i++)TRAF[i]*=.85;if(OVL[ovI]==='traffic')updateOverlay();}
-  updateTermBuses(dt);updateLots(dt);updateBoats(dt);
+  updateTermBuses(dt);updateLots(dt);updateZLots(dt,active);updateBoats(dt);
   for(const v of VTYPES){for(const m of v.meshes){m.count=v.cnt;m.instanceMatrix.needsUpdate=true;}if(v.tmeshes){for(const m of v.tmeshes){m.count=v.cnt;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}}if(v.paint.instanceColor)v.paint.instanceColor.needsUpdate=true;if(v.tail&&v.tail.instanceColor)v.tail.instanceColor.needsUpdate=true;}
   rflares.instanceMatrix.needsUpdate=true;if(rflares.instanceColor)rflares.instanceColor.needsUpdate=true;
   beams.instanceMatrix.needsUpdate=flares.instanceMatrix.needsUpdate=true;
@@ -10040,7 +10196,7 @@ function buildWorld(){lampsDirty=true;tlDirty=true;outDirty=true;distLabelsDirty
   for(const t of G.tiles)if(t.road&&t.rt!=='h'&&t.sw==='n'){t.sw='b';xFix(t);}for(const id in (G.curves||{})){const c=G.curves[id];if(c&&c.rt!=='h'&&c.sw==='n')c.sw='b';}
   G.tiles.forEach(drawTile);
   // zoned buildings saved taller than their zone allows (before the height limits) are redesigned at the right height
-  for(const t of G.tiles){const b=t._b;if(!b||!b.zone||b.custom)continue;const mx=dmaxOf(b)[(b.level||1)-1];if((b.floors||1)>mx){if(b.des&&b.auto){b.d=autoDesign(b);b.floors=b.d.fl;}else b.floors=mx;}}
+  for(const t of G.tiles){const b=t._b;if(!b||!b.zone||b.custom)continue;if(b.zone==='R'&&(b.level||1)===1&&b.d&&b.d.drive==null)b.d.drive=true;/* houses saved before Build 126 get their driveway */const mx=dmaxOf(b)[(b.level||1)-1];if((b.floors||1)>mx){if(b.des&&b.auto){b.d=autoDesign(b);b.floors=b.d.fl;}else b.floors=mx;}}
   G.tiles.forEach(t=>{if(t._b){const b=t._b;delete t._b;placeBuilding(t,b,true);}});flushChunks(999);rebuildTrees();
   dirty=true;tick();drawLand();
 }
@@ -10204,8 +10360,8 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
 G=null;
 showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
-window.MB={lightAudit:()=>{const m=new THREE.Matrix4(),v=new THREE.Vector3(),sc=new THREE.Vector3(),q=new THREE.Quaternion(),out={on:0,stale:0,ex:[],vis:beams.visible,lvl:+lightsLvl.toFixed(2),clock:+clock.toFixed(3),shown:cars.filter(c=>c.shown!==false&&c.a).length};const shown=cars.filter(c=>c.shown!==false&&c.a);
-  for(let k=0;k<LCAP;k++){beams.getMatrixAt(k,m);m.decompose(v,q,sc);if(sc.x<1e-6)continue;out.on++;const near=shown.some(c=>Math.hypot(c.pos.x-v.x,c.pos.z-v.z)<.6)||tbuses.some(o=>Math.hypot(o.px-v.x,o.pz-v.z)<.6);if(!near){out.stale++;if(out.ex.length<5)out.ex.push([k,+v.x.toFixed(2),+v.z.toFixed(2)]);}}return out;},animals:()=>({flocks,cats,farms}),undo:()=>histUndo(),histN:()=>HIST.length,tEnc:(x,z)=>JSON.stringify(tEnc(T(x,z))),curve:(k,ax,az,bx,bz,cx,cz)=>{tool=k;const A=T(ax,az),B=T(bx,bz),pl=planCurve(A,B,cx,cz);const r=pl.ok&&buildCurve(pl,A,B);tool='view';return{ok:!!r,why:pl.why};},curves:()=>Object.keys(G.curves||{}).length,rw:()=>roadWorks.map(r=>r.g?[r.g.position.x,r.g.position.z]:null),VT:VTYPES,pedList:()=>peds,setFollow:o=>{follow=o;},putZ:(x,z,zone,lv,zo,seed,sx=1,sz=1)=>{const f=lotFront(x,z,sx,sz);if(!f)return false;const t=T(x,z);const b=newZoned(zone,lv,zo,sx,sz,f.r);if(seed!=null){b.seed=seed;b.d=autoDesign(b);b.floors=b.d.fl;}for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sx;dx++){const n=T(x+dx,z+dz);n.zone=null;if(n!==t){n.ref=key(t);}}placeBuilding(t,b,true);delete t.b.uc;return true;},pick:(px,py)=>{const rc=new THREE.Raycaster();rc.setFromCamera(new THREE.Vector2(px/innerWidth*2-1,-(py/innerHeight)*2+1),camera);const h=rc.intersectObjects(scene.children,true).filter(o=>o.object.visible&&o.object.isMesh)[0];if(!h)return null;const f=h.face,c=h.object.geometry.attributes.color;let col=null;if(c&&f){col=[c.getX(f.a),c.getY(f.a),c.getZ(f.a)].map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('');}return {x:+h.point.x.toFixed(3),y:+h.point.y.toFixed(3),z:+h.point.z.toFixed(3),col,n:f?[+f.normal.x.toFixed(2),+f.normal.y.toFixed(2),+f.normal.z.toFixed(2)]:null};},hillCheck:()=>{flushChunks(0);if(hillBox)hillPatch();const a=HH.slice(),d=HD.slice();hillDirty=true;buildHills();let m=0,md=0;for(let k=0;k<a.length;k++)m=Math.max(m,Math.abs(a[k]-HH[k]));for(let k=0;k<d.length;k++)md=Math.max(md,Math.abs(d[k]-HD[k]));let mx=0;for(const v of HH)mx=Math.max(mx,v);return [m,md,mx];},rinfo:()=>({prog:renderer.info.programs.length,calls:renderer.info.render.calls,tri:renderer.info.render.triangles,geo:renderer.info.memory.geometries,tex:renderer.info.memory.textures}),navReset:c=>navReset(c),conP:(J,X,Y,o)=>conPath(J,X,Y,o),rtOf:t=>rtOf(t),RB:()=>[RB_R,RB_W],cam3:()=>camera,mcarDbg:k=>{const P=mcarP(k,()=>null);return P.det.map(([g,c])=>c.toString(16)+":"+g.attributes.position.count).join(" ");},xg:(x,z)=>{xgK="";xGhost([T(x,z)]);let n=0,gs=0;if(xgG)xgG.traverse(o=>{if(o.isMesh){n++;if(o.material.map&&o.material.map.isCanvasTexture)gs++;}});return n+" "+gs;},gsU:()=>{try{gsDirty=true;gsUpdate();return gsGrp.children.length+" "+G.tiles.filter(t=>t.gs).length;}catch(e){return e.stack}},sgOpt:k=>{sgOpt=k;},gsPut:(x,z,k)=>{const o=sgOpt;sgOpt=k;sgApply(T(x,z));sgOpt=o;},gsOK:(x,z,k)=>gsInfo(T(x,z),k),dbgPath:(a,prev,b,p,off,car)=>{_pcar=car||null;const r=pathAt(a,prev,b,p,off);const h=_ppH;_pcar=null;_ppH=null;return [r.x,r.z,h,ihH(a,prev)];},matTest:on=>{bSurfU.on.value=on?1:0;if(!MB._rm)MB._rm=[roofMat.map,roofMat.normalMap];roofMat.map=on?MB._rm[0]:roofTex;roofMat.normalMap=on?MB._rm[1]:null;roofMat.needsUpdate=true;},dis:()=>Disaster,snd:()=>Snd,scene:()=>scene,obj:(x,z)=>objs[key(T(x,z))],rebuildCons:(x,z)=>{const t=T(x,z),b=t.b;removeBuilding(t);placeBuilding(t,b,false);return objs[key(t)];},flow:()=>flowData(),setOv:i=>{ovI=i;updateOverlay();},setTool:k=>{tool=k;},rguide:(x0,z0,x1,z1,hover)=>{tool='road';const l=hover?[T(x0,z0)]:dragTiles(T(x0,z0),T(x1,z1));showHL(l,0x3ddc84,!!hover);return l.length;},covAt:(x,z)=>cov&&cov[z*N+x],carStep:(n,dt,cb)=>{for(let i=0;i<n;i++){updateCars(dt);if(cb)cb(i);}},rwClear:()=>{for(const w of roadWorks)w.t=Math.max(w.t,w.life);},pth:(a,pr,b,p,o)=>{pathAt(a,pr,b,p,o);return _ppH;},pthP:(a,pr,b,p,o)=>{const r=pathAt(a,pr,b,p,o);return r?[r.x,r.z,_ppH,r.tx,r.tz]:null;},cars:()=>cars,ixp:(a,pr,b,p,o)=>{ichgPath(a,pr,b,p,o);return _ppH;},ems:()=>Disaster.ems,consDone:()=>{for(const k in objs){const o=objs[k];if(o&&o.site)try{consStep(o,1e4);}catch(e){}}},furn:()=>({F:furnM,wx,up:furnUpdate,hi:hiGfx,rg:roadGeo,rm:roadMask}),get stats(){return stats},bTris:(z,lv,sx,sz,lux)=>{const b=sx?newZoned(z,lv,lux?1:0,sx,sz,0):Object.assign({zone:z,level:lv,rot:0,seed:5},defaultBuilding(z,lv));const P=buildingParts(b);let n=0;for(const k in P)for(const e of P[k]||[]){const g=e[0]||e;if(g&&g.attributes)n+=(g.index?g.index.count:g.attributes.position.count)/3;}return Math.round(n);},sceneTris:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.geometry&&m.geometry.attributes.position)v+=(m.geometry.index?m.geometry.index.count:m.geometry.attributes.position.count)/3*(m.isInstancedMesh?m.count:1);});return Math.round(v);},pedAudit:()=>{const out=[];for(const o of peds){if(!o.shown||!o.a||!o.pos||o.kind==='bike'||o.kind==='scoot'||o.xg||o.door)continue;const t=T(Math.floor(o.pos.x+N/2),Math.floor(o.pos.z+N/2));if(!t||!t.road||t.xw||t.xo)continue;const g=roadGeo(t),lx=Math.abs(o.pos.x-wx(t.x)),lz=Math.abs(o.pos.z-wx(t.z)),m=roadMask(t);
+window.MB={lightAudit:()=>{const m=new THREE.Matrix4(),v=new THREE.Vector3(),sc=new THREE.Vector3(),q=new THREE.Quaternion(),out={on:0,stale:0,ex:[],vis:beams.visible,lvl:+lightsLvl.toFixed(2),clock:+clock.toFixed(3),shown:cars.filter(c=>c.shown!==false&&c.a).length};const shown=cars.filter(c=>c.shown!==false&&c.a).concat(zlMov.filter(m=>m.pc).map(m=>m.pc));/* (and the cars driving in and out of car parks) */
+  for(let k=0;k<LCAP;k++){beams.getMatrixAt(k,m);m.decompose(v,q,sc);if(sc.x<1e-6)continue;out.on++;const near=shown.some(c=>Math.hypot(c.pos.x-v.x,c.pos.z-v.z)<.6)||tbuses.some(o=>Math.hypot(o.px-v.x,o.pz-v.z)<.6);if(!near){out.stale++;if(out.ex.length<5)out.ex.push([k,+v.x.toFixed(2),+v.z.toFixed(2)]);}}return out;},animals:()=>({flocks,cats,farms}),undo:()=>histUndo(),histN:()=>HIST.length,tEnc:(x,z)=>JSON.stringify(tEnc(T(x,z))),curve:(k,ax,az,bx,bz,cx,cz)=>{tool=k;const A=T(ax,az),B=T(bx,bz),pl=planCurve(A,B,cx,cz);const r=pl.ok&&buildCurve(pl,A,B);tool='view';return{ok:!!r,why:pl.why};},curves:()=>Object.keys(G.curves||{}).length,rw:()=>roadWorks.map(r=>r.g?[r.g.position.x,r.g.position.z]:null),VT:VTYPES,pedList:()=>peds,setFollow:o=>{follow=o;},putZ:(x,z,zone,lv,zo,seed,sx=1,sz=1)=>{const f=lotFront(x,z,sx,sz);if(!f)return false;const t=T(x,z);const b=newZoned(zone,lv,zo,sx,sz,f.r);if(seed!=null){b.seed=seed;b.d=autoDesign(b);b.floors=b.d.fl;}for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sx;dx++){const n=T(x+dx,z+dz);n.zone=null;if(n!==t){n.ref=key(t);}}placeBuilding(t,b,true);delete t.b.uc;return true;},pick:(px,py)=>{const rc=new THREE.Raycaster();rc.setFromCamera(new THREE.Vector2(px/innerWidth*2-1,-(py/innerHeight)*2+1),camera);const h=rc.intersectObjects(scene.children,true).filter(o=>o.object.visible&&o.object.isMesh)[0];if(!h)return null;const f=h.face,c=h.object.geometry.attributes.color;let col=null;if(c&&f){col=[c.getX(f.a),c.getY(f.a),c.getZ(f.a)].map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('');}return {x:+h.point.x.toFixed(3),y:+h.point.y.toFixed(3),z:+h.point.z.toFixed(3),col,n:f?[+f.normal.x.toFixed(2),+f.normal.y.toFixed(2),+f.normal.z.toFixed(2)]:null};},hillCheck:()=>{flushChunks(0);if(hillBox)hillPatch();const a=HH.slice(),d=HD.slice();hillDirty=true;buildHills();let m=0,md=0;for(let k=0;k<a.length;k++)m=Math.max(m,Math.abs(a[k]-HH[k]));for(let k=0;k<d.length;k++)md=Math.max(md,Math.abs(d[k]-HD[k]));let mx=0;for(const v of HH)mx=Math.max(mx,v);return [m,md,mx];},rinfo:()=>({prog:renderer.info.programs.length,calls:renderer.info.render.calls,tri:renderer.info.render.triangles,geo:renderer.info.memory.geometries,tex:renderer.info.memory.textures}),navReset:c=>navReset(c),conP:(J,X,Y,o)=>conPath(J,X,Y,o),rtOf:t=>rtOf(t),RB:()=>[RB_R,RB_W],cam3:()=>camera,mcarDbg:k=>{const P=mcarP(k,()=>null);return P.det.map(([g,c])=>c.toString(16)+":"+g.attributes.position.count).join(" ");},xg:(x,z)=>{xgK="";xGhost([T(x,z)]);let n=0,gs=0;if(xgG)xgG.traverse(o=>{if(o.isMesh){n++;if(o.material.map&&o.material.map.isCanvasTexture)gs++;}});return n+" "+gs;},gsU:()=>{try{gsDirty=true;gsUpdate();return gsGrp.children.length+" "+G.tiles.filter(t=>t.gs).length;}catch(e){return e.stack}},sgOpt:k=>{sgOpt=k;},gsPut:(x,z,k)=>{const o=sgOpt;sgOpt=k;sgApply(T(x,z));sgOpt=o;},gsOK:(x,z,k)=>gsInfo(T(x,z),k),dbgPath:(a,prev,b,p,off,car)=>{_pcar=car||null;const r=pathAt(a,prev,b,p,off);const h=_ppH;_pcar=null;_ppH=null;return [r.x,r.z,h,ihH(a,prev)];},matTest:on=>{bSurfU.on.value=on?1:0;if(!MB._rm)MB._rm=[roofMat.map,roofMat.normalMap];roofMat.map=on?MB._rm[0]:roofTex;roofMat.normalMap=on?MB._rm[1]:null;roofMat.needsUpdate=true;},dis:()=>Disaster,snd:()=>Snd,scene:()=>scene,zl:()=>({st:zlStat,lots:zLots.size,mov:zlMov.map(m=>[m.dep?'out':'in',m.v.id,+m.s.toFixed(1),m.path.length,m.L.key,!!m.entered,m.x,m.z]),parked:zpkM.map(Z=>Z?Z.I.count:0),pend:[...zLots.values()].filter(L=>L.pc).length,withRoad:[...zLots.values()].filter(L=>L.ft).length}),zlGo:(x,z,dep)=>{const L=zLots.get(z*N+x);if(!L)return 'nolot';if(dep&&!L.occ.some(o=>o&&!o.res&&!o.mv)){L.occ[0]=zNewCar(L,0,.3);zpkDirty=true;}const i=dep?L.occ.findIndex(o=>o&&!o.res&&!o.mv):L.occ.findIndex(o=>!o);if(i<0)return 'none';return dep?zDepart(L,i,window.MBCARS||CARS):zCall(L,i,window.MBCARS||CARS);},zlL:(x,z)=>zLots.get(z*N+x),zlB:()=>{try{zLotsBuild();return zLots.size;}catch(e){return String(e.stack).slice(0,300);}},obj:(x,z)=>objs[key(T(x,z))],rebuildCons:(x,z)=>{const t=T(x,z),b=t.b;removeBuilding(t);placeBuilding(t,b,false);return objs[key(t)];},flow:()=>flowData(),setOv:i=>{ovI=i;updateOverlay();},setTool:k=>{tool=k;},rguide:(x0,z0,x1,z1,hover)=>{tool='road';const l=hover?[T(x0,z0)]:dragTiles(T(x0,z0),T(x1,z1));showHL(l,0x3ddc84,!!hover);return l.length;},covAt:(x,z)=>cov&&cov[z*N+x],carStep:(n,dt,cb)=>{for(let i=0;i<n;i++){updateCars(dt);if(cb)cb(i);}},rwClear:()=>{for(const w of roadWorks)w.t=Math.max(w.t,w.life);},pth:(a,pr,b,p,o)=>{pathAt(a,pr,b,p,o);return _ppH;},pthP:(a,pr,b,p,o)=>{const r=pathAt(a,pr,b,p,o);return r?[r.x,r.z,_ppH,r.tx,r.tz]:null;},cars:()=>cars,ixp:(a,pr,b,p,o)=>{ichgPath(a,pr,b,p,o);return _ppH;},ems:()=>Disaster.ems,consDone:()=>{for(const k in objs){const o=objs[k];if(o&&o.site)try{consStep(o,1e4);}catch(e){}}},furn:()=>({F:furnM,wx,up:furnUpdate,hi:hiGfx,rg:roadGeo,rm:roadMask}),get stats(){return stats},bTris:(z,lv,sx,sz,lux)=>{const b=sx?newZoned(z,lv,lux?1:0,sx,sz,0):Object.assign({zone:z,level:lv,rot:0,seed:5},defaultBuilding(z,lv));const P=buildingParts(b);let n=0;for(const k in P)for(const e of P[k]||[]){const g=e[0]||e;if(g&&g.attributes)n+=(g.index?g.index.count:g.attributes.position.count)/3;}return Math.round(n);},sceneTris:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.geometry&&m.geometry.attributes.position)v+=(m.geometry.index?m.geometry.index.count:m.geometry.attributes.position.count)/3*(m.isInstancedMesh?m.count:1);});return Math.round(v);},pedAudit:()=>{const out=[];for(const o of peds){if(!o.shown||!o.a||!o.pos||o.kind==='bike'||o.kind==='scoot'||o.xg||o.door)continue;const t=T(Math.floor(o.pos.x+N/2),Math.floor(o.pos.z+N/2));if(!t||!t.road||t.xw||t.xo)continue;const g=roadGeo(t),lx=Math.abs(o.pos.x-wx(t.x)),lz=Math.abs(o.pos.z-wx(t.z)),m=roadMask(t);
   const sx=o.pos.x-wx(t.x),sz=o.pos.z-wx(t.z),C=g.C-.01,inC=(m===5?lx<C:m===10?lz<C:(lx<C&&lz<C)||(lx<C&&((m&1&&sz<-C)||(m&4&&sz>C)))||(lz<C&&((m&8&&sx<-C)||(m&2&&sx>C))));if(inC)out.push([o.kind,t.x,t.z,t.ix||'',roadNeighbors(t).length,+lx.toFixed(3),+lz.toFixed(3),o.offC==null?'noOff':'off',o.prev&&[o.prev.x,o.prev.z],o.a&&[o.a.x,o.a.z],o.b&&[o.b.x,o.b.z],+o.p.toFixed(2),o.xc?1:0,o.dst?1:0]);}return out;},get sp(){return SpCtl},zoneVerts:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.material===zoneOvMat&&m.visible)v+=m.geometry.attributes.position.count;});return v;},undo:()=>undoDemolish(),idle:()=>{setTool('view','view');bmenu.classList.remove('open');clearPreview();},finishAll:()=>{for(const t of G.tiles)if(t.b&&t.ref==null){delete t.b.uc;rebuild(t);}},cam:()=>cam,focus:(x,z,d)=>{const t=T(x,z);focusOn(t);if(d)cam.dist=d;},get peds(){return peds},tickN:n=>{for(let i=0;i<n;i++)tick();return stats.pop;},forest:()=>JSON.stringify([FOREST.length,Object.fromEntries(Object.entries(forestK).map(([k,m])=>[k,m.count])),OUTC.size]),saveNow:()=>{save();return (localStorage.getItem("metrob")||"").length;},outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
 }
