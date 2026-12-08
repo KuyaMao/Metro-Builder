@@ -4444,7 +4444,7 @@ const VDEC_SIDE=['police','ambulance','firetruck','garbage','maint','mail','pvan
 const vdecCanvas=document.createElement('canvas');vdecCanvas.width=1024;vdecCanvas.height=1024;
 function starOfLife(g,s,c){g.fillStyle=c;for(let i=0;i<3;i++){g.save();g.rotate(i*Math.PI/3);g.fillRect(-s*.22,-s,s*.44,s*2);g.restore();}g.strokeStyle='#ffffff';g.lineWidth=s*.12;g.beginPath();g.moveTo(0,-s*.7);g.lineTo(0,s*.7);g.stroke();g.beginPath();g.moveTo(-s*.18,-s*.4);g.quadraticCurveTo(s*.3,-s*.2,-s*.15,0);g.quadraticCurveTo(-s*.4,s*.25,s*.15,s*.4);g.stroke();}
 function fireEmblem(g,s){g.fillStyle='#ffd54f';for(let i=0;i<4;i++){g.save();g.rotate(i*Math.PI/2);g.beginPath();g.moveTo(-s*.32,-s*.25);g.lineTo(-s*.5,-s);g.lineTo(s*.5,-s);g.lineTo(s*.32,-s*.25);g.closePath();g.fill();g.restore();}g.beginPath();g.arc(0,0,s*.42,0,7);g.fill();g.save();g.scale(.38,.38);(LOGOS.find(l=>l[0]==='flame')[2])(g,s,'#c62828');g.restore();}
-function vdecSide(g,k){const W=512,H=128,txt=(t,x,col,f=.42,al='center')=>{let fs=Math.round(H*f);const fo=n=>`800 ${n}px "Barlow Semi Condensed",sans-serif`;g.font=fo(fs);g.textAlign=al;g.textBaseline='middle';while(g.measureText(t).width>W*.66&&fs>12){fs-=2;g.font=fo(fs);}g.fillStyle=col;g.fillText(t,x,H/2+2);};
+function vdecSide(g,k){const W=512,H=128,txt=(t,x,col,f=.42,al='center',mw=.66,ty=.5)=>{let fs=Math.round(H*f);const fo=n=>`800 ${n}px "Barlow Semi Condensed",sans-serif`;g.font=fo(fs);g.textAlign=al;g.textBaseline='middle';while(g.measureText(t).width>W*mw&&fs>12){fs-=2;g.font=fo(fs);}g.fillStyle=col;g.fillText(t,x,H*ty+2);};
   const band=(c,y0,y1)=>{g.fillStyle=c;g.fillRect(0,H*y0,W,H*(y1-y0));};
   switch(k){
   case'police':band('#0d2a6b',.18,.82);band('#ffffff',.18,.24);band('#ffffff',.76,.82);g.save();g.translate(64,64);(LOGOS.find(l=>l[0]==='badge')[2])(g,44,'#ffd54f');g.restore();txt('POLICE',300,'#ffffff',.5);break;
@@ -4456,9 +4456,11 @@ function vdecSide(g,k){const W=512,H=128,txt=(t,x,col,f=.42,al='center')=>{let f
   case'pvan':band('#90a4ae',.4,.6);txt('CORRECTIONS',256,'#ffffff',.38);break;
   case'hearse':txt('Eternal Rest Funeral Services',256,'#d4b46a',.22);break;
   case'taxi':for(let i=0;i<32;i++){g.fillStyle=(i+Math.floor(i/16))%2?'#111111':'#ffffff';g.fillRect((i%16)*32,i<16?H*.66:H*.78,32,H*.12);}txt('TAXI · 8888-1234',256,'#111111',.3);break;
-  case'bus':band('#00838f',.55,.75);band('#ffb300',.75,.82);txt('METRO CITY BUS',256,'#00838f',.3);break;
-  case'coach':band('#ffffff',.6,.66);txt('INTERCITY EXPRESS',256,'#ffffff',.28);break;
-  case'evac':band('#ffffff',.6,.7);txt('EVACUATION',256,'#1a1a1a',.34);break;}}
+  // buses: the fleet name in large letters over a livery stripe, filling the panel below the windows (the coach had white
+  // lettering on a white body, which could not be seen)
+  case'bus':band('#00838f',.74,.88);band('#ffb300',.88,.95);txt('METRO CITY BUS',256,'#00838f',.6,'center',.96,.38);break;
+  case'coach':band('#1a237e',.74,.86);band('#c62828',.86,.93);txt('INTERCITY EXPRESS',256,'#1a237e',.6,'center',.96,.38);break;
+  case'evac':band('#ff8f00',.74,.9);txt('EVACUATION',256,'#1a1a1a',.6,'center',.9,.38);break;}}
 function vdecRoof(g,k){const s=52;g.translate(64,64);switch(k){
   case'police':(LOGOS.find(l=>l[0]==='badge')[2])(g,s,'#0d2a6b');break;
   case'ambulance':starOfLife(g,s,'#1565c0');break;
@@ -4483,15 +4485,30 @@ function addVehicleDecals(v){const si=VDEC_SIDE.indexOf(v.id),ri=VDEC_ROOF.index
   // doors and roof like a real decal instead of standing off them as a flat board
   const TR=[];for(const[g]of P.paint||[]){const p=g.attributes.position,ix=g.index;const n=ix?ix.count:p.count;for(let i=0;i<n;i+=3){const a=ix?ix.getX(i):i,b=ix?ix.getX(i+1):i+1,c=ix?ix.getX(i+2):i+2;
     TR.push([p.getX(a),p.getY(a),p.getZ(a),p.getX(b),p.getY(b),p.getZ(b),p.getX(c),p.getY(c),p.getZ(c)]);}}
-  const hit=(o,d)=>{let best=null;for(const t of TR){const e1=[t[3]-t[0],t[4]-t[1],t[5]-t[2]],e2=[t[6]-t[0],t[7]-t[1],t[8]-t[2]],pv=[d[1]*e2[2]-d[2]*e2[1],d[2]*e2[0]-d[0]*e2[2],d[0]*e2[1]-d[1]*e2[0]],det=e1[0]*pv[0]+e1[1]*pv[1]+e1[2]*pv[2];
+  const hitIn=(TL,o,d)=>{let best=null;for(const t of TL){const e1=[t[3]-t[0],t[4]-t[1],t[5]-t[2]],e2=[t[6]-t[0],t[7]-t[1],t[8]-t[2]],pv=[d[1]*e2[2]-d[2]*e2[1],d[2]*e2[0]-d[0]*e2[2],d[0]*e2[1]-d[1]*e2[0]],det=e1[0]*pv[0]+e1[1]*pv[1]+e1[2]*pv[2];
       if(Math.abs(det)<1e-12)continue;const iv=1/det,tv=[o[0]-t[0],o[1]-t[1],o[2]-t[2]],u=(tv[0]*pv[0]+tv[1]*pv[1]+tv[2]*pv[2])*iv;if(u<0||u>1)continue;const qv=[tv[1]*e1[2]-tv[2]*e1[1],tv[2]*e1[0]-tv[0]*e1[2],tv[0]*e1[1]-tv[1]*e1[0]],v2=(d[0]*qv[0]+d[1]*qv[1]+d[2]*qv[2])*iv;
-      if(v2<0||u+v2>1)continue;const tt=(e2[0]*qv[0]+e2[1]*qv[1]+e2[2]*qv[2])*iv;if(tt>0&&(best==null||tt<best))best=tt;}return best;};
+      if(v2<0||u+v2>1)continue;const tt=(e2[0]*qv[0]+e2[1]*qv[1]+e2[2]*qv[2])*iv;if(tt>0&&(best==null||tt<best))best=tt;}return best;};const hit=(o,d)=>hitIn(TR,o,d);
   const conform=(g,axis,sg)=>{const p=g.attributes.position,out=new Float32Array(p.count).fill(NaN);
     for(let i=0;i<p.count;i++){const o=[p.getX(i),p.getY(i),p.getZ(i)],d=[0,0,0];o[axis]=sg*(axis===1?y1+.05:x1+.05);d[axis]=-sg;const t=hit(o,d);if(t!=null)out[i]=o[axis]-sg*t+sg*.0009;}
     let fb=0,k=0;for(let i=0;i<p.count;i++)if(!isNaN(out[i])){fb+=out[i];k++;}if(!k)return false;fb/=k;
     for(let i=0;i<p.count;i++){const v=isNaN(out[i])?fb:out[i];if(axis===0)p.setX(i,v);else p.setY(i,v);}p.needsUpdate=true;g.computeVertexNormals();return true;};
-  if(si>=0){const dl=Math.min(L*(big?.55:.62),L-.01),dh=dl/4,zc=(z0+z1)/2-(big?L*.06:0),yc=y0+Hh*(box?(big?.5:.45):.38),c=si%2,r=Math.floor(si/2);
-    for(const sg of[-1,1]){const g=uvMap(new THREE.PlaneGeometry(dl,dh,16,4),c*.5,1-(r+1)*128/1024,c*.5+.5,1-r*128/1024);g.rotateY(sg*Math.PI/2).translate(sg*x1,yc,zc);if(conform(g,0,sg))P.decal.push([g,null]);}}
+  // buses and coaches: the lettering goes on the clear body panel below the windows, in the longest stretch between the doors
+  // (found by looking along the side for anything standing on the paint), at a real lettering height, never across glass or doors
+  const busBand={};if(['bus','coach','evac'].includes(v.id))for(const sg of[-1,1]){
+    const TRO=[];for(const k of['det','glass','glassO','chrome'])for(const[g]of P[k]||[]){const p=g.attributes.position,ix=g.index;const n=ix?ix.count:p.count;for(let i=0;i<n;i+=3){const a=ix?ix.getX(i):i,b=ix?ix.getX(i+1):i+1,c=ix?ix.getX(i+2):i+2;
+      TRO.push([p.getX(a),p.getY(a),p.getZ(a),p.getX(b),p.getY(b),p.getZ(b),p.getX(c),p.getY(c),p.getZ(c)]);}}
+    const GY=[];for(const k of['glass','glassO'])for(const[g]of P[k]||[]){const p=g.attributes.position;for(let i=0;i<p.count;i++)if(Math.abs(p.getX(i))>x1*.85&&p.getY(i)>y0+Hh*.25)GY.push(p.getY(i));}
+    GY.sort((a,b)=>a-b);const yw=GY.length?GY[Math.floor(GY.length*.3)]:y0+Hh*.5;// the windows' sill (door glass reaches lower, so not the lowest glass point)
+    // a grid of looks along the side (heights between the skirt and the sills, points along the length): clear where the first
+    // thing hit is the paint itself. The biggest lettering that fits a clear rectangle is used.
+    const yb=y0+Hh*.22,NY=Math.max(8,Math.round((yw-yb)/.001)),N=64,clr=[];
+    for(let a=0;a<=NY;a++){const yy=yb+(yw-yb)*a/NY,row=[];for(let k=0;k<=N;k++){const o=[sg*(x1+.05),yy,z0+(z1-z0)*k/N],d=[-sg,0,0],tp=hitIn(TR,o,d),to=hitIn(TRO,o,d);row.push(tp!=null&&!(to!=null&&to<tp+.0004));}clr.push(row);}
+    let bestA=0;for(let a0=0;a0<NY;a0++)for(let a1=a0+2;a1<=NY;a1++){const dh=(yw-yb)*(a1-a0)/NY*.8;if(dh>Hh*.12)break;let st=-1,lg=[0,-1];
+      for(let k=0;k<=N+1;k++){let ok=k<=N;for(let a=a0;ok&&a<=a1;a++)ok=clr[a][k];if(ok){if(st<0)st=k;}else if(st>=0){if(k-1-st>lg[1]-lg[0])lg=[st,k-1];st=-1;}}
+      if(lg[1]<=lg[0])continue;const za=z0+(z1-z0)*lg[0]/N,zb=z0+(z1-z0)*lg[1]/N,dl=Math.min(dh*4,(zb-za)*.9);
+      if(dl*dl>bestA){bestA=dl*dl;busBand[sg]={zc:(za+zb)/2,len:dl,yc:yb+(yw-yb)*(a0+a1)/2/NY};}}}
+  if(si>=0){let dl=Math.min(L*(big?.55:.62),L-.01),dh=dl/4,zc=(z0+z1)/2-(big?L*.06:0),yc=y0+Hh*(box?(big?.5:.45):.38);const c=si%2,r=Math.floor(si/2);
+    for(const sg of[-1,1]){if(busBand[sg]){dl=busBand[sg].len;dh=dl/4;zc=busBand[sg].zc;yc=busBand[sg].yc;}const g=uvMap(new THREE.PlaneGeometry(dl,dh,16,4),c*.5,1-(r+1)*128/1024,c*.5+.5,1-r*128/1024);g.rotateY(sg*Math.PI/2).translate(sg*x1,yc,zc);if(conform(g,0,sg))P.decal.push([g,null]);}}
   if(ri>=0){// roof: the flat top of the body, behind a light bar if there is one
     const top=pts.filter(p=>p[1]>y1-Hh*.06&&Math.abs(p[0])<x1*.7);if(!top.length)return;let a=1e9,b2=-1e9;for(const p of top){a=Math.min(a,p[2]);b2=Math.max(b2,p[2]);}
     const rl=b2-a,s=Math.min(x1*1.15,rl*(v.id==='police'?.42:.7)),zc=v.id==='police'?a+rl*.27:(a+b2)/2;if(s<.01)return;let ty=-1e9;for(const p of top)if(Math.abs(p[2]-zc)<s/2)ty=Math.max(ty,p[1]);if(ty<-1e8)ty=y1;
@@ -5161,18 +5178,27 @@ const PEDK=.53;
 // walking speed factor (kept separate from the figure's size): real walking pace, about 1.2-1.7 m/s
 const PEDW=.31;
 // CC0 car models (Cosmo, Rgsdev) split by material class; the procedural car is the fallback if the pack is missing
+// models whose wheels already come as dark rubber tyres and metal rims, and whose wheel size can't be measured from the parts
+// around them (the garbage truck's chassis rails and arches were taken for a bigger tyre and painted black in jagged spikes):
+// they keep their own wheel colours
+const AXR={kv_garbage_truck:-1};
 function mcarP(k,fb){const M=window.MODELPACK&&MODELPACK[k];if(!M)return fb();const P=newP(),b=M.b,cx=(b[0]+b[3])/2,cz=(b[2]+b[5])/2,y0=b[1];
   const gry=c=>{const r=c>>16,g=(c>>8)&255,b=c&255;return Math.max(r,g,b)-Math.min(r,g,b)<24;},pm=Math.max(1,...M.g.filter(g=>g.k==='paint'&&gry(parseInt(g.c,16))).map(g=>{const c=parseInt(g.c,16);return Math.max(c>>16,(c>>8)&255,c&255);}));
   // wheels: find the two axles and the tyre radius from the low parts near the body sides, so tyres can be told from rims
   // wheels: the tyres' ground contact gives the two axles; the wheel's height straight above the contact gives the tyre radius
   const hw=Math.max(Math.abs(b[0]-cx),Math.abs(b[3]-cx)),DV=[];for(const g of M.g)if(g.k==='det'||g.k==='chrome')for(let i=0;i<g.p.length;i+=3)if(Math.abs(g.p[i]-cx)>hw*.5)DV.push([g.p[i+1]-y0,g.p[i+2]-cz]);
   let AX=null;{const C=DV.filter(v=>v[0]<.04),f=C.filter(v=>v[1]>0),r=C.filter(v=>v[1]<0);if(f.length&&r.length){const mid=a=>(Math.max(...a.map(v=>v[1]))+Math.min(...a.map(v=>v[1])))/2,zf=mid(f),zr=mid(r);
-    const top=z=>Math.max(0,...DV.filter(v=>Math.abs(v[1]-z)<.3&&v[0]<1.25).map(v=>v[0]));const R=Math.min(top(zf),top(zr))/2;if(R>.2&&R<.75)AX={R,zf,zr};}}
+    const top=z=>Math.max(0,...DV.filter(v=>Math.abs(v[1]-z)<.3&&v[0]<1.25).map(v=>v[0]));const R=AXR[k]||Math.min(top(zf),top(zr))/2;if(R>.2&&R<.75)AX={R,zf,zr};}}
   const tyre=(x,y,z)=>{if(!AX||Math.abs(x-cx)<hw*.5)return 0;const yy=y-y0,zz=z-cz,d=Math.min(Math.hypot(yy-AX.R,zz-AX.zf),Math.hypot(yy-AX.R,zz-AX.zr));return d>AX.R*1.12?0:d>AX.R*.64?2:1;};
   // some models paint their wheel covers in the body colour (white cars got white wheels): parts lying wholly inside a wheel go to the wheel
   const GL=[];for(const g of M.g){if(!(AX&&g.k==='paint')){GL.push(g);continue;}const IN=[],O=[];for(let i=0;i<g.p.length;i+=9){const q=g.p.slice(i,i+9);let w=Math.abs((q[0]+q[3]+q[6])/3-cx)>hw*.5;
     for(let j=0;j<9&&w;j+=3){const yy=q[j+1]-y0,zz=q[j+2]-cz;if(Math.min(Math.hypot(yy-AX.R,zz-AX.zf),Math.hypot(yy-AX.R,zz-AX.zr))>AX.R*1.02)w=false;}(w?IN:O).push(...q);}
     if(O.length)GL.push({k:'paint',c:g.c,p:O});if(IN.length)GL.push({k:'det',c:'5a5e64',p:IN});}
+  // the garbage truck's own wheels: its tyres are drawn in a light purple-grey (they looked white); they are black rubber, the blue-grey hubs stay metal
+  if(AXR[k]===-1){const W=[[.3,1.085],[.3,-.535]],add=[];for(const g of GL){if(g.k!=='det')continue;const c=parseInt(g.c,16),r=c>>16,bb=c&255;if(!((r<0x78&&bb-r>=0x0c&&bb-r<=0x1c)||(r<0x48&&Math.abs(bb-r)<0x10)))continue;
+    const K=[],T=[];for(let i=0;i<g.p.length;i+=9){const x=(g.p[i]+g.p[i+3]+g.p[i+6])/3,y=(g.p[i+1]+g.p[i+4]+g.p[i+7])/3-y0,z=(g.p[i+2]+g.p[i+5]+g.p[i+8])/3-cz;
+      (Math.abs(x-cx)>.4&&W.some(w=>Math.hypot(y-w[0],z-w[1])<.41)?T:K).push(...g.p.slice(i,i+9));}
+    g.p=K;if(T.length)add.push({k:'det',c:'0a0a0c',p:T});}GL.push(...add);}
   for(const g0 of GL){
     // tyres are black rubber and rims silver metal on every model (some models gave the whole wheel one light grey, which looked white in daylight)
         let parts=[g0];if(AX&&(g0.k==='det'||g0.k==='chrome')){const T2=[],RM=[],O=[];
@@ -6317,16 +6343,27 @@ const PG={
     [new THREE.BoxGeometry(.006,.003,.002).translate(0,.06,.0335),0xfff3c4],[new THREE.BoxGeometry(.004,.003,.002).translate(0,.054,-.039),0xd01010]],
   crank:[[new THREE.BoxGeometry(.0015,.0115,.0025).translate(.006,-.0058,0),0x666666],[new THREE.BoxGeometry(.0015,.0115,.0025).translate(-.006,.0058,0),0x666666],[new THREE.BoxGeometry(.006,.0015,.004).translate(.0095,-.0115,0),DK],[new THREE.BoxGeometry(.006,.0015,.004).translate(-.0095,.0115,0),DK]],
   scooter:[[new THREE.BoxGeometry(.017,.004,.066).translate(0,.011,0),W_],[new THREE.BoxGeometry(.0175,.0011,.056).translate(0,.0135,-.002),DK],[new THREE.TorusGeometry(.0083,.0032,8,18).rotateY(Math.PI/2).translate(0,.009,.033),DK],[new THREE.TorusGeometry(.0083,.0032,8,18).rotateY(Math.PI/2).translate(0,.009,-.033),DK],
-    strutYZ(.034,.011,.029,.106,.0017,0x2a2a2e),[new THREE.CylinderGeometry(.0012,.0012,.032,6).rotateZ(Math.PI/2).translate(0,.106,.029),DK],[new THREE.CylinderGeometry(.0021,.0021,.006,8).rotateZ(Math.PI/2).translate(.015,.106,.029),0x111111],[new THREE.CylinderGeometry(.0021,.0021,.006,8).rotateZ(Math.PI/2).translate(-.015,.106,.029),0x111111],
-    [new THREE.BoxGeometry(.007,.004,.003).translate(0,.096,.032),0xfff3c4],[new THREE.BoxGeometry(.012,.0025,.012).translate(0,.0095,-.035),W_]],
-  // a medium dog at real size (about 50 cm at the shoulder, 60 cm long): body, head, ears, tail and collar; its legs are separate
-  // so they can walk (a trot: diagonal legs move together)
-  dog:[[new THREE.CylinderGeometry(.0058,.0052,.022,10).rotateX(Math.PI/2).translate(0,.0175,0),W_],[sph(.0054,0,.0178,.0105,1,1.02,1,10,8),W_],[sph(.005,0,.0176,-.0105,1,1,1,10,8),W_],
-    [sph(.0046,0,.0262,.0185,1,1,1.12,12,10),W_],[new THREE.BoxGeometry(.0044,.0036,.0065).translate(0,.0246,.0248),W_],[sph(.0012,0,.0254,.0283,1,1,1,6,4),DK],
-    [new THREE.ConeGeometry(.0017,.0048,6).rotateZ(.25).translate(.003,.0309,.0172),W_],[new THREE.ConeGeometry(.0017,.0048,6).rotateZ(-.25).translate(-.003,.0309,.0172),W_],
-    [new THREE.CylinderGeometry(.0013,.0006,.012,6).rotateX(-.75).translate(0,.0222,-.0158),W_],[new THREE.TorusGeometry(.0044,.0008,4,12).rotateX(Math.PI/2+.5).translate(0,.0228,.0148),0xc62828]],
-  // one dog leg, hanging from its hip (pivot at the top), with a paw on the ground
-  dogLeg:[[new THREE.CylinderGeometry(.0022,.0016,.0148,6).translate(0,-.0074,0),W_],[sph(.0019,0,-.0145,.0009,1,.7,1.3,6,4),W_]],
+    strutYZ(.034,.011,.029,.085,.0017,0x2a2a2e),[new THREE.CylinderGeometry(.0012,.0012,.032,6).rotateZ(Math.PI/2).translate(0,.085,.029),DK],[new THREE.CylinderGeometry(.0021,.0021,.006,8).rotateZ(Math.PI/2).translate(.015,.085,.029),0x111111],[new THREE.CylinderGeometry(.0021,.0021,.006,8).rotateZ(Math.PI/2).translate(-.015,.085,.029),0x111111],
+    [new THREE.BoxGeometry(.007,.004,.003).translate(0,.077,.032),0xfff3c4],[new THREE.BoxGeometry(.012,.0025,.012).translate(0,.0095,-.035),W_]],
+  // dogs at real size (world units: .001 = 2.5 cm). A medium dog is about 50 cm at the shoulder and 75 cm long: a deep chest,
+  // a narrower waist, a neck, a skull with a tapering muzzle, a dark nose and eyes, and a collar. Two head types: upright ears
+  // (the common street dog, "aspin", and shepherd types) and floppy ears (retriever and beagle types). Tail, legs and the light
+  // markings are separate parts, so the legs can walk, the tail can wag and the markings can have their own colour.
+  dog:[[lathe([[0,-.0152],[.0034,-.0146],[.0048,-.0126],[.0051,-.0095],[.0048,-.005],[.0047,-.001],[.0053,.004],[.0057,.0085],[.0051,.0125],[.0032,.0148],[0,.0154]],14).rotateX(Math.PI/2).scale(.84,1,1).translate(0,.0182,0),W_],[sph(.0044,0,.0156,.0068,.86,1,1.45,10,8),W_],
+    [new THREE.CylinderGeometry(.0034,.0042,.0085,10).rotateX(.75).translate(0,.0228,.0135),W_],
+    [sph(.0039,0,.0272,.0176,.95,.92,1.08,12,10),W_],[new THREE.CylinderGeometry(.0017,.0026,.0064,10).rotateX(Math.PI/2+.12).translate(0,.0258,.0225),W_],
+    [sph(.0011,0,.0254,.0258,1.15,.85,.9,8,6),DK],[new THREE.BoxGeometry(.0022,.0004,.0005).translate(0,.0242,.0252),DK],
+    [sph(.00055,.0019,.0281,.0204,1,1,.7,6,4),DK],[sph(.00055,-.0019,.0281,.0204,1,1,.7,6,4),DK],
+    [new THREE.TorusGeometry(.0037,.0007,4,14).rotateX(-.75).translate(0,.0232,.0148),0xc62828],[sph(.0007,0,.0204,.0168,1,1,1,6,4),0xe0b040]],
+  dogEarU:[[new THREE.ConeGeometry(.0016,.0044,4).scale(1,1,.45).rotateZ(-.28).translate(.0022,.0316,.0165),W_],[new THREE.ConeGeometry(.0016,.0044,4).scale(1,1,.45).rotateZ(.28).translate(-.0022,.0316,.0165),W_]],
+  dogEarF:[[sph(.0021,.0037,.0262,.0166,.35,1.25,.85,8,6).rotateZ(0),W_],[sph(.0021,-.0037,.0262,.0166,.35,1.25,.85,8,6),W_]],
+  // light markings: chest bib, muzzle and blaze
+  dogMk:[[sph(.0042,0,.0158,.0124,.9,1.15,.55,10,8),W_],[new THREE.CylinderGeometry(.00182,.0027,.0054,10).rotateX(Math.PI/2+.12).translate(0,.0258,.0222),W_]],
+  // the tail hangs from its root at the rump; it is drawn pointing up and back, and wags from the root
+  dogTail:[[new THREE.CylinderGeometry(.0006,.0013,.0105,6).translate(0,.0052,0).rotateX(-.65),W_]],
+  // one leg in two pieces, each hanging from its joint (pivot at the top) so it can bend: the upper leg, and the lower leg with its paw
+  dogLeg:[[new THREE.CylinderGeometry(.0025,.0015,.0085,7).translate(0,-.00425,0),W_],[sph(.0015,0,-.0084,0,1,1,1,6,4),W_]],
+  dogLow:[[new THREE.CylinderGeometry(.0014,.0011,.0075,6).translate(0,-.00375,0),W_],[sph(.0014,0,-.0076,.0006,1.05,.7,1.5,7,5),W_]],
   // the leash from the owner's hand to the dog's collar: a thin line one unit long, stretched between the two
   leash:[[new THREE.CylinderGeometry(.0005,.0005,1,4).rotateX(Math.PI/2).translate(0,0,.5),0x37474f]],
 };
@@ -6356,7 +6393,10 @@ function lookFor(kind){
   if(L.style==='hHat')L.capCol=pick([0xd9c08a,0xf2efe6,0xe8b4c8,0x8d6e63]);if(L.style==='hHelm')L.capCol=pick([0xd32f2f,0x1565c0,0xf2f2f2,0x161616,0xf9a825,0x00c853]);
   L.capCol=L.capCol||pick([0xc62828,0x161616,0xf2f2f2,0x1565c0,0xf9a825,0x2e7d32]);
   L.bag=kind==='jog'?null:Math.random()<.25?'backpack':(female&&Math.random()<.4?'handbag':null);L.bagCol=pick([0x222222,0x6d4c41,0xc62828,0x1565c0,0xd7ccc8,0xf8bbd0]);
-  L.dog=isW&&!kid&&Math.random()<(kind==='visit'?.2:.12);L.dogCol=pick([0xc9a26b,0x3b2a1e,0xf2f2f2,0x8d6e63,0x1a1a1a,0xe0c9a6]);
+  L.dog=isW&&!kid&&Math.random()<(kind==='visit'?.2:.12);
+  if(L.dog){// breed type: size (small ~30 cm, medium ~50 cm, large ~60 cm at the shoulder), ears and coat with real coat colours
+    const br=pick([['U',1,[0xc9a26b,0xb07a3e,0x2a2420,0xd8c3a0]],['U',1,[0xc9a26b,0x7a5230,0x1e1a18]],['F',1.12,[0xd9a95b,0x1e1a18,0x6b3f22,0xe8d2a6]],['U',1.15,[0x9a6a3a,0x2a2420]],['F',.85,[0xa0602e,0x2a2420]],['U',.62,[0xf2efe8,0xc9a26b,0x2a2420,0x9a9a9a]],['F',.6,[0x8a5a34,0xf2efe8,0x1e1a18]]]);
+    L.dogEar=br[0];L.dogK=br[1]*rnd(.95,1.05);L.dogCol=pick(br[2]);L.dogMk=Math.random()<.55?pick([0xf4f1ea,0xe8dcc6]):L.dogCol;L.dogLow=Math.random()<.4?L.dogMk:L.dogCol;}
   return L;}
 const SLOTN={},slot=(o,k)=>{o.s[k]=SLOTN[k]||0;SLOTN[k]=(SLOTN[k]||0)+1;};
 const peds=[],KINDS=[];for(let i=0;i<PEDMAX;i++)KINDS.push(i<20?'bike':i<34?'scoot':i<58?'jog':i<150?'walk':'visit');
@@ -6368,7 +6408,7 @@ for(let i=0;i<PEDMAX;i++){const kind=KINDS[i],L=lookFor(kind);
     sp:(kind==='walk'?rnd(.15,.21)*(L.old?.72:1)*(L.kid?.85:1):kind==='jog'?rnd(.42,.55):kind==='bike'?rnd(.6,.85):rnd(.55,.75))*(kind==='walk'||kind==='jog'?PEDW:.32),
     off:kind==='bike'||kind==='scoot'?.275:(Math.random()<.5?.405:-.405),lj:rnd(-1,1)};
   o.torso=L.female&&!L.kid?'torsoF':'torsoM';o.s={};
-  for(const k of[o.torso,L.style,...L.acc])slot(o,k);if(L.style==='hPony')slot(o,'ponyTail');if(L.skirt)slot(o,'skirt');if(L.bag)slot(o,L.bag);if(L.dog){slot(o,'dog');for(let k=0;k<4;k++)slot(o,'dogLeg');slot(o,'leash');}
+  for(const k of[o.torso,L.style,...L.acc])slot(o,k);if(L.style==='hPony')slot(o,'ponyTail');if(L.skirt)slot(o,'skirt');if(L.bag)slot(o,L.bag);if(L.dog){slot(o,'dog');slot(o,'dogEar'+L.dogEar);slot(o,'dogMk');slot(o,'dogTail');for(let k=0;k<4;k++){slot(o,'dogLeg');slot(o,'dogLow');}slot(o,'leash');}
   if(kind==='bike'){slot(o,'bike');slot(o,'crank');}if(kind==='scoot')slot(o,'scooter');
   peds.push(o);}
 // one compact instance list per body part: only parts somebody actually uses are drawn
@@ -6380,7 +6420,7 @@ for(const o of peds){const L=o.L,kind=o.kind;
   k.head=C(L.skin);k[L.style]=C(L.style==='hCap'||L.style==='hHat'||L.style==='hHelm'?L.capCol:L.hair);for(const a of L.acc)k[a]=C(L.accCol[a]);if(L.style==='hPony')k.ponyTail=C(L.hair);
   k[o.torso]=C(L.shirt);k.pelvis=C(L.skirt?L.shirt:L.pants);
   if(L.skirt)k.skirt=C(pick([0x1a1a1a,0xc62828,0x5c6bc0,0xf3e5ab,0x6d4c41,0xec407a,0x26a69a]));
-  if(L.bag)k[L.bag]=C(L.bagCol);if(L.dog){k.dog=C(L.dogCol);k.dogLeg=C(L.dogCol);k.leash=C(0x37474f);}
+  if(L.bag)k[L.bag]=C(L.bagCol);if(L.dog){k.dog=k.dogTail=k.dogLeg=k['dogEar'+L.dogEar]=C(L.dogCol);k.dogMk=C(L.dogMk);k.dogLow=C(L.dogLow);k.leash=C(0x37474f);}
   if(kind==='bike'){k.bike=C(pick([0xd32f2f,0x1565c0,0x111111,0xf2f2f2,0x2e7d32,0xff8f00]));k.crank=new THREE.Color(1,1,1);}
   if(kind==='scoot')k.scooter=C(pick([0x111111,0xf2f2f2,0x9e9e9e,0x00897b]));
   k.thigh=C(L.skirt?L.skin:L.pants);k.shin=C(L.skirt||L.shorts?L.skin:L.pants);k.shoe=C(L.shoe);k.uarm=C(L.tank?L.skin:L.shirt);k.farm=C(L.skin);
@@ -6426,8 +6466,9 @@ if(PPL){const W=['wL01b','wL02a','wL02a','wL02b','wL03a','wL01a','wL03b'],MN=['m
   for(const o of peds){const L=o.L;let id;
     if(o.kind==='jog')id=L.female?pick(['wL01a','wL03b']):pick(['mL01a','mL03a']);
     else if(o.kind==='bike'||o.kind==='scoot')id=L.female?pick(['wL02a','wL03b','wL01a']):pick(['mL01a','mL02a','mL03a','mL03b']);
-    else if(L.kid)id=L.female?pick(['wL02a','wL03b']):pick(['mL01a','mL03a']);
-    else if(L.old)id=L.female?pick(['wL02b','wL01b']):pick(['mL01b','mL02b']);
+    // children use the code-built figure with a child's proportions (the pack has only adult figures, some with beards)
+    else if(L.kid)continue;
+    else if(L.old)id=L.female?pick(['wL02b','wL02a']):pick(['mL01b','mL02b']);
     else id=pick(L.female?W:MN);
     if(!PPL.ch[id])continue;o.pc=id;PPL.ch[id].n++;
     const top=id.endsWith('Suit')?pick(SUITC):id.endsWith('Worker')?pick(VIS):L.shirt,bot=id.endsWith('Suit')||id==='wFormal'?top:L.pants;
@@ -6439,7 +6480,19 @@ if(PPL){const W=['wL01b','wL02a','wL02a','wL02b','wL03a','wL01a','wL03b'],MN=['m
     Object.assign(c,{m,ang,cb,ib,cbb,cid:new Int32Array(cap).fill(-1)});}}
 // skeleton maths (reused objects, no per-frame allocation)
 const _M=new THREE.Matrix4(),_U=new THREE.Matrix4(),_L=new THREE.Matrix4(),_A=new THREE.Matrix4(),_B=new THREE.Matrix4(),_E=new THREE.Euler(),_H=new THREE.Matrix4();
-const _D=new THREE.Matrix4(),_v1=new THREE.Vector3(),_v2=new THREE.Vector3(),_up=new THREE.Vector3(0,1,0);
+const _K=new THREE.Matrix4(),_D=new THREE.Matrix4(),_v1=new THREE.Vector3(),_v2=new THREE.Vector3(),_up=new THREE.Vector3(0,1,0);
+// riders: where the rider sits on the bicycle (raised above the frame's origin, and the bike moved forward under the hips)
+const BIKE_RY=.0095,BIKE_FZ=.01,RJ0={hip:[.0086,.061,0],knee:[.0086,.032,0],ank:[.0086,.003,0],sh:[.0214,.1032,0],el:[.0214,.0762,0],ty:.061};
+const riderJ=o=>o.pc&&PPL?PPL.ch[o.pc].J:RJ0;
+// a limb hanging straight down turns by angle a to point at (-cos a, -sin a) in (y, z); two-joint reach to a target:
+// a leg bends its knee forward, an arm drops its elbow; angles are the rig's (thigh, knee, foot) and (upper arm, elbow)
+function legTo(J,ty,tz){const hy=J.hip[1],hz=J.hip[2],l1=hy-J.knee[1],l2=J.knee[1]-J.ank[1],dy=ty-hy,dz=tz-hz,d=Math.min(Math.hypot(dy,dz),(l1+l2)*.999);
+  const a0=Math.atan2(-dz,-dy),al=Math.acos(clamp((l1*l1+d*d-l2*l2)/(2*l1*d),-1,1)),g=Math.acos(clamp((l1*l1+l2*l2-d*d)/(2*l1*l2),-1,1));
+  const t=a0-al,k=Math.PI-g;return[t,k,clamp(-(t+k)+.12,-.8,.8)];}
+function armTo(J,lean,ty,tz){const py=J.ty,sy0=J.sh[1]-py,sz0=J.sh[2],cy=py+sy0*Math.cos(lean)-sz0*Math.sin(lean),cz=sy0*Math.sin(lean)+sz0*Math.cos(lean);
+  const l1=J.sh[1]-J.el[1],l2=l1*1.1,dy=ty-cy,dz=tz-cz,d=Math.min(Math.hypot(dy,dz),(l1+l2)*.999);
+  const a0=Math.atan2(-dz,-dy),al=Math.acos(clamp((l1*l1+d*d-l2*l2)/(2*l1*d),-1,1)),g=Math.acos(clamp((l1*l1+l2*l2-d*d)/(2*l1*l2),-1,1));
+  return[a0+al-lean,-(Math.PI-g)];}
 function local(x,y,z,rx,ry,rz){_E.set(rx,ry||0,rz||0);_L.makeRotationFromEuler(_E);_L.setPosition(x,y,z);return _L;}
 function chain(up,lo,ft,idx,base,x,y,ry,rz,a1,a2,a3,len){_A.multiplyMatrices(base,local(x,y,0,a1,ry,rz));up.setMatrixAt(idx,_A);_B.multiplyMatrices(_A,local(0,-len,0,a2));lo.setMatrixAt(idx,_B);if(ft){_A.multiplyMatrices(_B,local(0,-.029,0,a3));ft.setMatrixAt(idx,_A);}}
 const ALLP=Object.keys(PG);
@@ -6636,41 +6689,56 @@ function updatePeople(dt,rdt){
       tL=-A*s-.05*mv;tR=A*s-.05*mv;kL=.08+.95*mv*cL*cL+.16*mv*hL*hL*hL;kR=.08+.95*mv*cR*cR+.16*mv*hR*hR*hR;
       fL=-(tL+kL)*.85+.25*mv*Math.max(0,-s)*sm(0,1,Math.max(0,-c));fR=-(tR+kR)*.85+.25*mv*Math.max(0,s)*sm(0,1,Math.max(0,c));
       const aw=.42*mv*(2-g)*.95;aL=aw*Math.sin(ph-.25)+.05;aR=-aw*Math.sin(ph-.25)+.05;eL=-.28-.38*mv*Math.max(0,-Math.sin(ph-.25));eR=-.28-.38*mv*Math.max(0,Math.sin(ph-.25));
-      bob=.0022*mv*Math.cos(2*ph);roll=.045*mv*s;twist=.14*mv*Math.sin(ph-.15);lean=-.035*mv;pony=.3+.14*mv*Math.sin(2*ph);
+      bob=.0022*mv*Math.cos(2*ph);roll=.045*mv*s;twist=.14*mv*Math.sin(ph-.15);lean=.035*mv;pony=.3+.14*mv*Math.sin(2*ph);
       if(mv<.98){const t=performance.now()/1000+i,br=(1-mv);aL+=.04*br*Math.sin(t*1.3);aR-=.04*br*Math.sin(t*1.1);roll+=.02*br*Math.sin(t*.7);}
       if(L.umb){aR=-.5;eR=-1.62;}
     }else if(pose==='jog'){
       const cL=Math.max(0,Math.cos(ph+.45)),cR=Math.max(0,Math.cos(ph+.45+Math.PI));
       tL=-.78*s-.08;tR=.78*s-.08;kL=.3+1.35*Math.pow(cL,1.4);kR=.3+1.35*Math.pow(cR,1.4);fL=-(tL+kL)*.75;fR=-(tR+kR)*.75;
-      aL=.5*s-.05;aR=-.5*s-.05;eL=-1.1+.15*s;eR=-1.1-.15*s;bob=.0038*s*s;lean=-.13;roll=.03*s;twist=.14*s;pony=.4+.35*Math.sin(2*ph);
+      aL=.5*s-.05;aR=-.5*s-.05;eL=-1.1+.15*s;eR=-1.1-.15*s;bob=.0038*s*s;lean=.1;roll=.03*s;twist=.14*s;pony=.4+.35*Math.sin(2*ph);
     }else if(pose==='sit'){const w=Math.sin(performance.now()/1300+o.i);tL=tR=-1.5;kL=kR=1.42;fL=fR=.05;aL=-.32+.03*w;aR=-.34;eL=eR=-.8;lean=.1;twist=.05*w;pony=.6;
     }else if(o.kind==='bike'){
-      tL=-1.12+.34*s;tR=-1.12-.34*s;kL=1.32-.42*s;kR=1.32+.42*s;fL=-.2+.15*c;fR=-.2-.15*c;aL=aR=-.78;eL=eR=-.55;lean=-.36;pony=.9;
-    }else{const w=Math.sin(performance.now()/900+i);tL=.05;tR=-.2;kL=.04;kR=.28;fL=-.05;fR=-.05;aL=aR=-.95+.03*w;eL=eR=-.18;lean=-.05;roll=.025*w;pony=.8;}
+      // seated on the saddle, leaning forward about 30 degrees: each foot rides on its pedal round the crank and both hands hold
+      // the grips (two-joint reach worked out from the rider's own limb lengths)
+      const J=riderJ(o);lean=.55;pony=.9;
+      const pa=ph,py=.024-BIKE_RY,pz0=BIKE_FZ;
+      [tL,kL,fL]=legTo(J,py-.0115*Math.cos(pa)+.0065,pz0-.0115*Math.sin(pa)-.006);[tR,kR,fR]=legTo(J,py+.0115*Math.cos(pa)+.0065,pz0+.0115*Math.sin(pa)-.006);
+      [aL,eL]=armTo(J,lean,.067-BIKE_RY,.029+BIKE_FZ-.004);aR=aL;eR=eL;
+    }else{// e-scooter: standing on the deck, one foot behind the other, hands on the grips
+      const w=Math.sin(performance.now()/900+i),J=riderJ(o);tL=.05;tR=-.2;kL=.04;kR=.28;fL=-.05;fR=-.05;lean=.06;roll=.025*w;pony=.8;
+      [aL,eL]=armTo(J,lean,.085-.0135,.029-.004);aR=aL;eR=eL;}
     const ab=pose==='jog'?.16:pose==='sit'?.14:.11;
     if(o.pc){const C=PPL.ch[o.pc],k=C.cnt++,j=k*16,A=C.ang,seat=pose==='sit'||o.kind==='bike';
-      dummy.position.set(px,yBase+bob*L.scale-(seat?C.dy*L.scale:0),pz);dummy.rotation.set(0,o.yaw,0);dummy.scale.setScalar(L.scale);dummy.updateMatrix();C.m.setMatrixAt(k,dummy.matrix);_M.copy(dummy.matrix);
+      dummy.position.set(px,yBase+bob*L.scale-(seat?C.dy*L.scale:0)+(o.kind==='bike'?BIKE_RY*L.scale:0),pz);dummy.rotation.set(0,o.yaw,0);dummy.scale.setScalar(L.scale);dummy.updateMatrix();C.m.setMatrixAt(k,dummy.matrix);_M.copy(dummy.matrix);
       const lk=pose==='walk'||pose==='jog'?C.amp:1;A[j]=tL*lk;A[j+1]=kL*lk;A[j+2]=fL*lk;A[j+3]=tR*lk;A[j+4]=kR*lk;A[j+5]=fR*lk;A[j+6]=aL;A[j+7]=eL;A[j+8]=aR;A[j+9]=eR;A[j+10]=ab-.08;A[j+11]=lean;A[j+12]=twist;A[j+13]=roll;
       if(C.cid[k]!==o.i){C.cid[k]=o.i;const q=k*12;for(let n=0;n<4;n++){const c=o.mc[n];C.cb[q+n*3]=c.r;C.cb[q+n*3+1]=c.g;C.cb[q+n*3+2]=c.b;}C.cbb.needsUpdate=true;}
       if(L.umb){_U.multiplyMatrices(_M,local(0,.061,0,lean,twist,roll));_U.multiply(local(0,-.061,0,0));put('umb',_U,o);}
     }else{
-    dummy.position.set(px,yBase+bob*L.scale,pz);dummy.rotation.set(0,o.yaw,0);dummy.scale.setScalar(L.scale);dummy.updateMatrix();_M.copy(dummy.matrix);
+    dummy.position.set(px,yBase+bob*L.scale+(o.kind==='bike'?BIKE_RY*L.scale:0),pz);dummy.rotation.set(0,o.yaw,0);dummy.scale.setScalar(L.scale);dummy.updateMatrix();_M.copy(dummy.matrix);
     _U.multiplyMatrices(_M,local(0,.061,0,lean,twist,roll));_U.multiply(local(0,-.061,0,0));
-    put(o.torso,_U,o);PM.head.setMatrixAt(i,_U);PM.head.setColorAt(i,o.cols.head);put(L.style,_U,o);for(const a of L.acc)put(a,_U,o);if(L.bag)put(L.bag,_U,o);
+    // a child's head is larger for its height than an adult's (about 1/5.5 of the height instead of 1/7.5): scaled about the neck
+    if(L.kid){_K.copy(_U).multiply(local(0,.1095,0,0));_L.makeScale(1.3,1.3,1.3);_K.multiply(_L).multiply(local(0,-.1095,0,0));}else _K.copy(_U);
+    put(o.torso,_U,o);PM.head.setMatrixAt(i,_K);PM.head.setColorAt(i,o.cols.head);put(L.style,_K,o);for(const a of L.acc)put(a,_K,o);if(L.bag)put(L.bag,_U,o);
     for(const q of['thigh','shin','shoe','uarm','farm']){PM[q].setColorAt(i*2,o.cols[q]);PM[q].setColorAt(i*2+1,o.cols[q]);}
-    if(L.style==='hPony'){_A.multiplyMatrices(_U,local(0,.1245,-.0125,pony,0,.08*Math.sin(ph)));put('ponyTail',_A,o);}
+    if(L.style==='hPony'){_A.multiplyMatrices(_K,local(0,.1245,-.0125,pony,0,.08*Math.sin(ph)));put('ponyTail',_A,o);}
     _H.multiplyMatrices(_M,local(0,0,0,0,-twist*.5,0));PM.pelvis.setMatrixAt(i,_H);PM.pelvis.setColorAt(i,o.cols.pelvis);if(L.skirt)put('skirt',_H,o);
     chain(PM.thigh,PM.shin,PM.shoe,i*2,_H,.0086,.061,0,0,tL,kL,fL,.029);chain(PM.thigh,PM.shin,PM.shoe,i*2+1,_H,-.0086,.061,0,0,tR,kR,fR,.029);
     const sx=o.torso==='torsoF'?.0196:.0214;chain(PM.uarm,PM.farm,null,i*2,_U,sx,.1032,0,ab,aL,eL,0,.027);chain(PM.uarm,PM.farm,null,i*2+1,_U,-sx,.1032,0,-ab,aR,eR,0,.027);
     }
-    if(o.kind==='bike'){dummy.scale.setScalar(L.scale);dummy.position.y=yBase;dummy.updateMatrix();put('bike',dummy.matrix,o);_A.multiplyMatrices(dummy.matrix,local(0,.024,0,ph));put('crank',_A,o);}
+    if(o.kind==='bike'){dummy.scale.setScalar(L.scale);dummy.position.set(px+Math.sin(o.yaw)*BIKE_FZ*L.scale,yBase,pz+Math.cos(o.yaw)*BIKE_FZ*L.scale);dummy.updateMatrix();put('bike',dummy.matrix,o);_A.multiplyMatrices(dummy.matrix,local(0,.024,0,ph));put('crank',_A,o);}
     if(o.kind==='scoot'){dummy.scale.setScalar(L.scale);dummy.position.y=yBase-.0135*L.scale;dummy.updateMatrix();put('scooter',dummy.matrix,o);}
-    if(L.dog){// the dog walks beside its owner on a leash: its legs trot in diagonal pairs, its body stays on its legs (feet on the ground)
-      const side=o.off>0?-1:1,dp=ph*1.7,sw=.5*mv,ds=1/L.scale;_D.multiplyMatrices(_M,local(side*.034*ds,0,.022*ds,0,.06*Math.sin(dp*.5)*mv,0));_L.makeScale(ds,ds,ds);_D.multiply(_L);
-      _A.copy(_D).multiply(local(0,.0006*Math.abs(Math.sin(dp))*mv,0,.02*Math.sin(dp*2)*mv,0,0));put('dog',_A,o);
-      for(const[lx,lz,q]of[[.0033,.0105,0],[-.0033,.0105,Math.PI],[.0033,-.0105,Math.PI],[-.0033,-.0105,0]]){_A.multiplyMatrices(_D,local(lx,.0148,lz,sw*Math.sin(dp+q)));put('dogLeg',_A,o);}
+    if(L.dog){// the dog walks beside its owner on a leash. Trot: diagonal legs move together; each leg bends at its joint as it is
+      // lifted and swung forward (front wrist and hind hock fold back), so the paws clear the ground and land again; the body stays
+      // on its legs, the head nods with the stride and the tail wags. Standing still, the dog stands square and wags slowly.
+      const side=o.off>0?-1:1,dp=ph*1.7,sw=.42*mv,ds=1/L.scale,dk=L.dogK||1,t=performance.now()/1000;
+      _D.multiplyMatrices(_M,local(side*.034*ds,0,.022*ds,0,.06*Math.sin(dp*.5)*mv,0));_L.makeScale(ds*dk,ds*dk,ds*dk);_D.multiply(_L);
+      _A.copy(_D).multiply(local(0,.0004*Math.abs(Math.cos(dp))*mv,0,.015*Math.sin(dp*2)*mv,0,0));put('dog',_A,o);put('dogEar'+L.dogEar,_A,o);put('dogMk',_A,o);
+      _B.multiplyMatrices(_A,local(0,.0205,-.0152,0,.45*Math.sin(t*(mv>.5?9:5)+o.i),0));put('dogTail',_B,o);
+      for(const[lx,ly,lz,q,fr]of[[.0034,.0172,.0095,0,1],[-.0034,.0172,.0095,Math.PI,1],[.0032,.0166,-.0115,Math.PI,0],[-.0032,.0166,-.0115,0,0]]){
+        const a=dp+q,lift=Math.max(0,-Math.cos(a))*mv,up=(fr?.1:-.3)+sw*Math.sin(a),lo=(fr?-.1:.55)+(fr?1.1:.7)*lift;
+        _B.multiplyMatrices(_D,local(lx,ly,lz,up));put('dogLeg',_B,o);_B.multiply(local(0,-.0085,0,lo));put('dogLow',_B,o);}
       // leash: from the owner's hand on the dog's side to the collar
-      _v1.set(side*.024,.056,.006).applyMatrix4(_M);_v2.set(0,.0228,.0148).applyMatrix4(_D);const ll=_v1.distanceTo(_v2);
+      _v1.set(side*.024,.056,.006).applyMatrix4(_M);_v2.set(0,.0232,.0148).applyMatrix4(_D);const ll=_v1.distanceTo(_v2);
       _B.lookAt(_v2,_v1,_up);_B.setPosition(_v1);_L.makeScale(1,1,ll);_B.multiply(_L);put('leash',_B,o);}
   }
   for(const k in PM){const m=PM[k];if(!m)continue;m.count=(k==='head'||k==='pelvis')?li:doubled[k]?li*2:(pcnt[k]||0);m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}
