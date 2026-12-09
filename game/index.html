@@ -491,7 +491,7 @@ const SERV = {
   maint:{name:'Road maintenance depot',cost:2600,up:55,size:1,r:16,cov:'roadm',col:0xf28c28,cat:'svc'},
   post:{name:'Post office',cost:1800,up:40,size:1,r:12,cov:'post',col:0xd32f2f,cat:'svc'},
   sorting:{name:'Post sorting facility',cost:7500,up:120,size:2,r:22,cov:'post',col:0xb71c1c,cat:'svc'},
-  hydro:{name:'Hydroelectric dam',cost:45000,up:300,size:2,r:42,cov:'power',col:0xb8b4aa,cat:'svc',wside:true,hydro:true},/* run-of-river: a concrete dam across a flowing river with its powerhouse on the bank. No fuel, no smoke */
+  hydro:{name:'Hydroelectric dam',cost:45000,up:300,size:2,r:42,cov:'power',col:0xb8b4aa,cat:'svc',hydro:true},/* run-of-river: a concrete dam across a flowing river with its powerhouse on the bank. No fuel, no smoke */
   gasplant:{name:'Gas power plant',cost:14000,up:240,size:2,r:26,cov:'power',col:0xb0b4b8,cat:'svc',poll:2},
   radiomast:{name:'Radio mast',cost:1500,up:25,size:1,r:12,cov:'net',col:0x9aa0a6,cat:'svc'},
   telecom:{name:'Telecom center',cost:9000,up:150,size:2,r:24,cov:'net',col:0x5c6bc0,cat:'svc'},
@@ -1165,14 +1165,22 @@ function hillAt(x,z){if(!HH)return 0;const u=clamp(x+N/2,0,N),v=clamp(z+N/2,0,N)
   const a=HH[j*W+i],b=HH[j*W+i+1],c=HH[(j+1)*W+i],d=HH[(j+1)*W+i+1];return a+(b-a)*fu+(c-a)*fv+(a-b-c+d)*fu*fv;}
 // the land's height at a grid corner: the map's own rolling hills plus what you shaped with the landscaping tools,
 // eased down to level ground near anything built (so roads and buildings always sit flat)
-let HD=null,HU=null,hillAmp=0;
-const hillRaw=k=>Math.max(0,HB[k]*hillAmp+(HU?HU[k]:0));
-function hillV(i,j){const k=j*(N+1)+i;let d=9;for(const[a,b]of[[i-1,j-1],[i,j-1],[i-1,j],[i,j]])if(a>=0&&b>=0&&a<N&&b<N)d=Math.min(d,HD[b*N+a]);
-  const ed=Math.min(i,j,N-i,N-j),m=clamp((d-1.5)/4,0,1)*clamp(ed/8,0,1);return hillRaw(k)*m*m*(3-2*m);}
-function buildHills(){hillDirty=false;hillT=performance.now();if(!G)return;const W=N+1,amp=(HILL_AMP[G.map||MAPT]??.6)*(gfxQ==='low'?0:1);hillAmp=amp;HU=G.hu&&G.hu.length===W*W?G.hu:null;
+let HD=null,HD2=null,HU=null,hillAmp=0;
+const hillRaw=k=>HB[k]*hillAmp+(HU?HU[k]:0);
+// how low the ground may go at a grid corner: level ground on land; under a river or lake the bed can be dug out (up to 7 m)
+const hillFloor=(i,j)=>{for(const[a,b]of[[i-1,j-1],[i,j-1],[i-1,j],[i,j]]){const t=a>=0&&b>=0&&a<N&&b<N?G.tiles[b*N+a]:null;if(t&&t.water)return -.28;}return 0;};
+function hillV(i,j){const k=j*(N+1)+i;let d=9,d2=3;for(const[a,b]of[[i-1,j-1],[i,j-1],[i-1,j],[i,j]])if(a>=0&&b>=0&&a<N&&b<N){d=Math.min(d,HD[b*N+a]);if(HD2)d2=Math.min(d2,HD2[b*N+a]);}
+  const ed=Math.min(i,j,N-i,N-j),m=clamp((d-1.5)/4,0,1)*clamp(ed/8,0,1),m2=d2>0?1:0,base=Math.max(0,HB[k]*hillAmp)*m*m*(3-2*m),u=(HU?HU[k]:0)*m2*m2*(3-2*m2);
+  return Math.max(hillFloor(i,j),base+u);}
+function buildHills(){waterVer++;hillDirty=false;hillT=performance.now();if(!G)return;const W=N+1,amp=(HILL_AMP[G.map||MAPT]??.6)*(gfxQ==='low'?0:1);hillAmp=amp;HU=G.hu&&G.hu.length===W*W?G.hu:null;
   if(!HB||hillMap!==(G.map||MAPT)){hillMap=G.map||MAPT;HB=new Float32Array(W*W);for(let j=0;j<W;j++)for(let i=0;i<W;i++){const v=fbm(i*.028,j*.028,211);HB[j*W+i]=Math.max(0,v-.4)*2.4;}}
   // distance (in tiles) from anything built
-  const D=HD=new Int8Array(N*N).fill(9),q=[];for(const t of G.tiles){if(t.road||t.b||t.ref!=null||t.zone||t.rail||t.metro||t.water||t.runway||t.rcov||t.cv||t.cvo||t.tram){D[t.z*N+t.x]=0;q.push(t.z*N+t.x);}}
+  // (a reservoir is not 'built': the hills round it keep their shape and hold the water)
+  const D=HD=new Int8Array(N*N).fill(9),q=[];for(const t of G.tiles){if(t.road||t.b||t.ref!=null||t.zone||t.rail||t.metro||(t.water&&t.resv==null)||t.runway||t.rcov||t.cv||t.cvo||t.tram){D[t.z*N+t.x]=0;q.push(t.z*N+t.x);}}
+  // land you shaped yourself is kept as you shaped it right up to the water's edge (a raised river bank, a levee, a dug-out river
+  // bed stay where they are); it only eases down within two tiles of a road, building, zone or track, which always sit flat
+  {const D2=HD2=new Int8Array(N*N).fill(3),q2=[];for(const t of G.tiles){if(t.road||t.b||t.ref!=null||t.zone||t.rail||t.metro||t.runway||t.rcov||t.cv||t.cvo||t.tram){D2[t.z*N+t.x]=0;q2.push(t.z*N+t.x);}}
+    for(let h=0;h<q2.length;h++){const k=q2[h],d=D2[k];if(d>=2)continue;const x=k%N,z=(k-x)/N;for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,nz=z+dz;if(nx<0||nz<0||nx>=N||nz>=N)continue;const n=nz*N+nx;if(D2[n]>d+1){D2[n]=d+1;q2.push(n);}}}}
   for(let h=0;h<q.length;h++){const k=q[h],d=D[k];if(d>=7)continue;const x=k%N,z=(k-x)/N;for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,nz=z+dz;if(nx<0||nz<0||nx>=N||nz>=N)continue;const n=nz*N+nx;if(D[n]>d+1){D[n]=d+1;q.push(n);}}}
   HH=new Float32Array(W*W);let any=false;for(let j=0;j<W;j++)for(let i=0;i<W;i++){const h=hillV(i,j);HH[j*W+i]=h;if(h>.01)any=true;}
   if(!hillMesh){const g=new THREE.PlaneGeometry(N,N,N,N).rotateX(-Math.PI/2);const uv=g.attributes.uv,p=g.attributes.position;for(let k=0;k<p.count;k++)uv.setXY(k,(p.getX(k)+GI/2)/GI,1-(p.getZ(k)+GI/2)/GI);
@@ -1195,10 +1203,11 @@ let hillBox=null,hillAB=null;
 function hillMark(x,z){if(!hillBox)hillBox=[x,x,z,z];else{if(x<hillBox[0])hillBox[0]=x;if(x>hillBox[1])hillBox[1]=x;if(z<hillBox[2])hillBox[2]=z;if(z>hillBox[3])hillBox[3]=z;}}
 function hillPatch(){const bx=hillBox;hillBox=null;hillT=performance.now();if(!HD||!HH||!HLC||!hillMesh||(bx[1]-bx[0])*(bx[3]-bx[2])>120*120){buildHills();return;}
   const R=9,W=N+1,x0=Math.max(0,bx[0]-2*R),x1=Math.min(N-1,bx[1]+2*R),z0=Math.max(0,bx[2]-2*R),z1=Math.min(N-1,bx[3]+2*R),w=x1-x0+1,D=new Int8Array(w*(z1-z0+1)).fill(9),q=[];
-  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){const t=G.tiles[z*N+x];if(t.road||t.b||t.ref!=null||t.zone||t.rail||t.metro||t.water||t.runway||t.rcov||t.cv||t.cvo||t.tram){D[(z-z0)*w+x-x0]=0;q.push((z-z0)*w+x-x0);}}
+  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){const t=G.tiles[z*N+x];if(t.road||t.b||t.ref!=null||t.zone||t.rail||t.metro||(t.water&&t.resv==null)||t.runway||t.rcov||t.cv||t.cvo||t.tram){D[(z-z0)*w+x-x0]=0;q.push((z-z0)*w+x-x0);}}
   for(let hq=0;hq<q.length;hq++){const k=q[hq],d=D[k];if(d>=7)continue;const x=k%w,z=(k-x)/w;for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,nz=z+dz;if(nx<0||nz<0||nx>=w||nz>z1-z0)continue;const n=nz*w+nx;if(D[n]>d+1){D[n]=d+1;q.push(n);}}}
   const ax0=Math.max(0,bx[0]-R),ax1=Math.min(N-1,bx[1]+R),az0=Math.max(0,bx[2]-R),az1=Math.min(N-1,bx[3]+R);
   for(let z=az0;z<=az1;z++)for(let x=ax0;x<=ax1;x++)HD[z*N+x]=D[(z-z0)*w+x-x0];
+  if(HD2){const bl=t=>t.road||t.b||t.ref!=null||t.zone||t.rail||t.metro||t.runway||t.rcov||t.cv||t.cvo||t.tram;for(let z=az0;z<=az1;z++)for(let x=ax0;x<=ax1;x++){let d2=3;for(let dz=-2;dz<=2&&d2;dz++)for(let dx=-2;dx<=2;dx++){const ad=Math.abs(dx)+Math.abs(dz);if(ad>2||ad>=d2)continue;const q2=T(x+dx,z+dz);if(q2&&bl(q2))d2=ad;}HD2[z*N+x]=d2;}}
   let ch=false,any=false;const vi0=ax0,vi1=Math.min(N,ax1+1),vj0=az0,vj1=Math.min(N,az1+1);
   for(let j=vj0;j<=vj1;j++)for(let i=vi0;i<=vi1;i++){const k=j*W+i,h=hillV(i,j);if(Math.abs(h-HH[k])>1e-4){ch=true;HH[k]=h;}if(h>.01)any=true;}
   if(!ch)return;
@@ -1248,7 +1257,7 @@ function terraApply(dt){const S=lsStroke;if(!S||!G)return;S.did=true;const p=S.p
   const raw0=tool==='ls_smooth'?new Map():null;if(raw0)for(let j=Math.max(0,j0-1);j<=Math.min(N,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(N,i1+1);i++)raw0.set(j*W+i,hillRaw(j*W+i));
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const d=Math.hypot(i-ci,j-cj)/R;if(d>=1)continue;const t=T(Math.min(i,N-1),Math.min(j,N-1));if(!owned(t))continue;
     const w=(1-d*d)*(1-d*d),k=j*W+i,base=HB[k]*hillAmp,raw=hillRaw(k);let nr=raw;
-    if(tool==='ls_raise')nr=Math.max(raw,Math.min(3.5,raw+.9*dt*w));else if(tool==='ls_lower')nr=Math.max(0,raw-.9*dt*w);
+    if(tool==='ls_raise')nr=Math.max(raw,Math.min(3.5,raw+.9*dt*w));else if(tool==='ls_lower')nr=Math.min(raw,Math.max(hillFloor(i,j),raw-.9*dt*w));
     else if(tool==='ls_level')nr=raw+(S.target-raw)*Math.min(1,5*dt*w);
     else if(tool==='ls_smooth'){let a=0,c=0;for(const[di,dj]of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){const v=raw0.get((j+dj)*W+i+di);if(v!=null){a+=v;c++;}}if(c)nr=raw+(a/c-raw)*Math.min(1,6*dt*w);}
     if(Math.abs(nr-raw)<1e-5)continue;moved+=Math.abs(nr-raw);HU[k]=nr-base;}
@@ -1257,7 +1266,7 @@ function terraApply(dt){const S=lsStroke;if(!S||!G)return;S.did=true;const p=S.p
   if(G.mode!=='sandbox'){S.acc+=moved*LS_RATE;const c=Math.floor(S.acc);if(c>=1){if(G.money<c){if(!S.warned){toast('Not enough money');Snd.play('error');S.warned=true;}S.stop=true;}else{G.money-=c;S.acc-=c;S.e.cost+=c;}}}
   hillRegion(i0,i1,j0,j1);}
 // redraw just the part of the land under the brush, at once
-function hillRegion(i0,i1,j0,j1){if(!hillMesh||!HH||!HLC){buildHills();return;}const W=N+1,pa=hillMesh.geometry.attributes.position;
+function hillRegion(i0,i1,j0,j1){waterVer++;if(!hillMesh||!HH||!HLC){buildHills();return;}const W=N+1,pa=hillMesh.geometry.attributes.position;
   for(let j=Math.max(0,j0-1);j<=Math.min(N,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(N,i1+1);i++){const k=j*W+i,h=hillV(i,j);HH[k]=h;HLC[k]=h;pa.setY(k,h-.006);}
   pa.needsUpdate=true;hillMesh.visible=true;const now=performance.now();if(now-lsNT>110){lsNT=now;hillMesh.geometry.computeVertexNormals();}}
 function terraTick(dt){if(!lsStroke)return;const S=lsStroke;if(S.arm>0){S.arm-=dt;if(S.arm>0)return;}if(S.stop)return;if(!lsTileMode()||!S.did||S.lastP!==S.p){S.lastP=S.p;terraApply(Math.min(dt,.1));}}
@@ -2327,10 +2336,11 @@ function bridgeParts(t,m,X,Z,out){const ns=!!(m&5)&&!(m&10),P=(u,v)=>ns?[X+v,Z+u
   B(0,0,1,1,.106,.03,conc);                                  // deck slab (top kept below the road surface so they never z-fight)
   for(const s of[-1,1]){B(0,s*.49,1,.025,.085,.06,dark);B(0,s*.505,1,.008,.08,.006,0x6f6b64);}  // edge fascia with a drip groove
   // twin steel box girders (deeper on a tall bridge with long spans), a crossbeam at mid-tile
-  const gd=h>.3?.07:.044;for(const v of[-.27,.27]){B(0,v,1,.11,.112-gd,gd,0x8f969c);B(0,v,1,.13,.108-gd,.006,0x7c8388);}
-  B(0,0,.035,.66,.075,.03,0x8f969c);
+  const dam=t.dam!=null;/* the street along the top of a dam: the dam's own piers carry the deck (no girders, river piers or pylon) */
+  const gd=h>.3?.07:.044;if(!dam){for(const v of[-.27,.27]){B(0,v,1,.11,.112-gd,gd,0x8f969c);B(0,v,1,.13,.108-gd,.006,0x7c8388);}
+  B(0,0,.035,.66,.075,.03,0x8f969c);}
   // piers on every other tile: footing in the river bed, a wall pier (two round columns on a tall bridge) up to a cap with bearings
-  if(((ns?t.z:t.x)&1)===0){const top=.035+dy+.142-.142,cy=.112-gd+dy-.03;Bg(0,0,.24,.66,-.11,.04,dark);
+  if(!dam&&((ns?t.z:t.x)&1)===0){const top=.035+dy+.142-.142,cy=.112-gd+dy-.03;Bg(0,0,.24,.66,-.11,.04,dark);
     if(h>.3){for(const v of[-.2,.2]){const[a,b]=P(0,v);out.bdet.push([new THREE.CylinderGeometry(.04,.05,cy+.08,16).translate(a,(cy-.08)/2,b),conc]);}Bg(0,0,.06,.44,cy*.55,.035,conc);}
     else Bg(0,0,.085,.3,-.08,cy+.08,conc);
     Bg(0,0,.12,.78,cy,.022,conc);for(const v of[-.27,.27])Bg(0,v,.06,.06,cy+.022,.008,0x4a4a4a);}
@@ -2339,6 +2349,7 @@ function bridgeParts(t,m,X,Z,out){const ns=!!(m&5)&&!(m&10),P=(u,v)=>ns?[X+v,Z+u
     for(let i=0;i<4;i++){const[a,b]=P(-.5+(i+.5)/4,s*.472);out.bdet.push([RB(.008,.014,.008,a,.174+dy,b),steel]);}
     if(((ns?t.z:t.x)+(s>0?1:0))%2===0){const[a,b]=P(0,s*.48),[c2,d2]=P(0,s*.4);out.bdet.push([new THREE.CylinderGeometry(.006,.008,.2,8).translate(a,.142+dy+.1,b),0x8a9097]);
       out.bdet.push([segG(a,.142+dy+.2,b,c2,.142+dy+.21,d2,.005),0x8a9097]);if(out.lit)out.lit.push([RB(.03,.006,.016,c2,.142+dy+.2,d2),0xfff1d0]);}}
+  if(dam)return;
   // long crossings: a cable-stayed pylon over the middle tile
   const[r0,r1]=bridgeRun(t,ns),L=r0+r1+1;
   if(L>=5&&r0===Math.floor((L-1)/2)&&!t.dug){const H=1.25+dy,lv=.57,conc=0xdedbd4;
@@ -2553,7 +2564,7 @@ function bridgeProfile(){for(const t of G.tiles){t._bh=t._ba=null;}
     const run=[t];let canal=!!t.dug;const ends=[];for(const sg of[-1,1]){let n=T(t.x+dx*sg,t.z+dz*sg);while(n&&n.road&&n.water&&roadMask(n)===m){run.push(n);canal=canal||!!n.dug;n=T(n.x+dx*sg,n.z+dz*sg);}
       // the straight road on this bank, counted out from the water
       const ap=[];let q=n;while(q&&!q.water&&str(q,ax)&&ap.length<8){ap.push(q);q=T(q.x+dx*sg,q.z+dz*sg);}ends.push({ap,open:!q||!q.road});}
-    const Hm=canal?.12:(run.some(n=>n.rt==='h')?BR_HH:BR_H);let Hb=Hm;for(const e of ends)if(e.ap.length<8)Hb=Math.min(Hb,(e.ap.length+1)*EL_G*.75);Hb=Math.max(Hb,.12);
+    const dm=run.some(n=>n.dam!=null),Hm=dm?DAM_CREST:canal?.12:(run.some(n=>n.rt==='h')?BR_HH:BR_H);let Hb=Hm;if(!dm)for(const e of ends)if(e.ap.length<8)Hb=Math.min(Hb,(e.ap.length+1)*EL_G*.75);Hb=Math.max(Hb,.12);/* (the street on a dam runs along its top) */
     for(const n of run)n._bh=Hb;
     // an S-curve (cosine easing): level where it leaves the bridge, level where it meets the street, steepest only mid-way
     for(const e of ends){const sN=Math.max(2,Math.ceil(Hb/(EL_G*.75)-1e-6));for(let i=0;i<e.ap.length&&i<sN-1;i++){const h=Hb*(1+Math.cos(Math.PI*(i+1)/sN))/2;if(h>(e.ap[i]._ba||0))e.ap[i]._ba=h;}}}
@@ -3003,7 +3014,7 @@ function ichgPath(a,prev,b,p,off){if(!prev||prev===a||Math.abs(a.x-prev.x)+Math.
   _pp.x=A[0]+(B[0]-A[0])*f;_pp.z=A[1]+(B[1]-A[1])*f;const tx=B[0]-A[0],tz=B[1]-A[1],l=Math.hypot(tx,tz)||1;_pp.tx=tx/l;_pp.tz=tz/l;
   const k=sm(.1,.9,s/Q.L);_ppH=Q.h0+(Q.h1-Q.h0)*k;return _pp;}
 const ichgLen=(a,prev,b,off)=>{if(!prev||prev===a||Math.abs(a.x-prev.x)+Math.abs(a.z-prev.z)!==1)return 1;const fx=a.x-prev.x,fz=a.z-prev.z;if(b.x===a.x+fx&&b.z===a.z+fz)return 1;return ichgPoly(a,prev,b,off).L;};
-function refreshIchg(){if(!G)return;for(const t of G.tiles)if(t.icv)t.icv=null;for(const J of G.tiles)if(J.ix==='ichg'||J.ix==='rbig'||J.ix==='slip'){const I=J.ix==='ichg'?ichgInfo(J):J.ix==='rbig'?rbInfo(J):slipInfo(J);if(I)for(const c of I.stub?I.corners.concat([I.stub]):I.corners)if(c&&!c.road&&!c.b){c.icv=key(J);if(c.tree){c.tree=false;setTree(c);markDirty(c);}}}syncDams();}
+function refreshIchg(){if(!G)return;for(const t of G.tiles)if(t.icv)t.icv=null;for(const J of G.tiles)if(J.ix==='ichg'||J.ix==='rbig'||J.ix==='slip'){const I=J.ix==='ichg'?ichgInfo(J):J.ix==='rbig'?rbInfo(J):slipInfo(J);if(I)for(const c of I.stub?I.corners.concat([I.stub]):I.corners)if(c&&!c.road&&!c.b){c.icv=key(J);if(c.tree){c.tree=false;setTree(c);markDirty(c);}}}}
 // supports under elevated / lowered road tiles: retaining walls while low, a girder deck on piers when high, trench walls below ground
 const ELC={wall:0xbdb7ac,cap:0xd6d1c7,gird:0xb0aa9f,pier:0xa8a296,tun:0x6f6b66,portal:0xc2bcb1};
 function elFlat(pos,A0,A1,B0,B1,ya,yb){const tri=(p,q,r)=>{const ux=q[0]-p[0],uz=q[2]-p[2],vx=r[0]-p[0],vz=r[2]-p[2];if(uz*vx-ux*vz>0)pos.push(...p,...q,...r);else pos.push(...p,...r,...q);},a=[A0[0],ya,A0[1]],b=[A1[0],yb,A1[1]],c=[B1[0],yb,B1[1]],d=[B0[0],ya,B0[1]];tri(a,b,c);tri(a,c,d);}
@@ -3352,7 +3363,9 @@ function partsMeshes(out,parent){const list=[];
   return list;}
 // a tile on the edge of its chunk also marks the chunk next to it: a road tile there draws its verge from this tile (paved
 // in front of a building), so it has to be rebuilt too or a strip of ground would stay between the road and the building
-function markDirty(t){hillMark(t.x,t.z);railHV++;const cx=Math.floor(t.x/CH),cz=Math.floor(t.z/CH),fx=t.x-cx*CH,fz=t.z-cz*CH;
+let _tdT=0,waterVer=0;
+function markDirty(t){hillMark(t.x,t.z);waterVer++;if(t.road&&!_tdT)_tdT=setTimeout(()=>{_tdT=0;treeDirty=true;lampsDirty=true;},250);/* street and median trees, signs and lamps are worked out again after any road change: a junction or roundabout put on
+    an old road left that road's trees standing where its rules now have none */railHV++;const cx=Math.floor(t.x/CH),cz=Math.floor(t.z/CH),fx=t.x-cx*CH,fz=t.z-cz*CH;
   for(let dz=(fz===0?-1:0);dz<=(fz===CH-1?1:0);dz++)for(let dx=(fx===0?-1:0);dx<=(fx===CH-1?1:0);dx++){const X=cx+dx,Z=cz+dz;if(X<0||Z<0||X>=NC||Z>=NC)continue;const c=chunks[Z*NC+X];if(c)c.dirty=true;}}
 function rebuildChunk(ci){
   if(!G)return;const C=chunks[ci];C.dirty=false;for(const m of C.meshes){scene.remove(m);m.geometry.dispose();}C.meshes=[];const cx=ci%NC,cz=Math.floor(ci/NC),out={res:[],brk:[],glass:[],ind:[],det:[],lit:[],kwin:[],road:[],zone:[],bdet:[],tunc:[]};
@@ -3829,35 +3842,20 @@ function servParts(b){SP_TREES=[];
       for(let i=0;i<Math.min(ps.length,5);i+=2)car(ps[i][0],ps[i][1],0,[0x1565c0,0xeceff1,0xc62828][i%3],null,null);tree(.9,.1,.9);tree(-.9,.9,.9);tree(.3,.3,.8);lamp(.15,.32);lamp(-.3,.32);flag(-.05,-.38,0x546e7a);
       if(LV>=2){W('res',.3,FLOOR*6,.3,.62,0,.22,0xeceff1);D(RB(.32,.016,.32,.62,FLOOR*6,.22),0x37474f);for(let k=1;k<6;k++)GL(RB(.304,.03,.304,.62,k*FLOOR-.03,.22),0x6f9bb8);}
       if(LV>=3){for(const x of[.25,.65])D(CY(.008,.008,.17,x,0,.76,6),0x9e9e9e);PV(.5,.17,.76,.8,.3,2);D(new THREE.SphereGeometry(.06,12,6,0,6.3,0,1.2).rotateX(-.7).translate(-.68,FLOOR*3+.07,.3),0xeceff1);}break;}
-    case 'hydro':{/* hydroelectric dam (run-of-river), +z faces the river: a concrete gravity dam runs straight across the water from this
-      bank to the other (b.span tiles), with spillway bays between piers, steel radial gates on the upstream side and a road along the
-      crest; white water churns below the spillway; the powerhouse (turbine hall over the draft-tube outlets) stands at the downstream
-      toe on this bank, with its transformer yard and a transmission tower carrying the power away. ds: which side is downstream */
-      const W2=Math.max(1,b.span||2),ds=b.ds||1,z0=1,z1=1+W2,zc=(z0+z1)/2,len=z1-z0+.24,CON=0xc9c5bb,CON2=0xb3aea3,STL=0x5d7584;
-      D(RB(1.96,.004,1.96,0,0,0),0xb9b4a8);
-      // the dam body: vertical upstream face, crest 8 m above the water, a sloping downstream face (the spillway chute) down to the apron
-      {const sh=new THREE.Shape();const P=[[-.12,-.1],[.12,-.1],[.5,-.1],[.5,-.02],[.16,.3],[-.12,.3]].map(([x,y])=>[x*ds,y]);if(ds<0)P.reverse();sh.moveTo(P[0][0],P[0][1]);for(const q of P.slice(1))sh.lineTo(q[0],q[1]);sh.closePath();
-        const g=new THREE.ExtrudeGeometry(sh,{depth:len,bevelEnabled:false});g.translate(0,0,z0-.12);D(g,CON);}
-      // piers and gates: one spillway bay about every 7 m, steel radial gates held between the piers, the crest road on top
-      const nb=Math.max(2,Math.round((z1-z0)/.3)),bw=(z1-z0)/nb;
-      for(let i=0;i<=nb;i++){const z=z0+i*bw;D(RB(.34,.16,.05,ds*.03,.3,z),CON2);D(RB(.05,.05,.05,-ds*.15,.3,z),CON2);}
-      for(let i=0;i<nb;i++){const z=z0+(i+.5)*bw;D(RB(.02,.12,bw-.055,-ds*.12,.18,z),STL);for(const k of[-1,1])D(RB(.12,.008,.008,-ds*.06,.26,z+k*(bw/2-.04)).rotateZ(0),STL);
-        }
-      D(RB(.36,.02,len-.2,ds*.03,.46,zc),0x8f8a80);D(RB(.3,.004,len-.2,ds*.03,.481,zc),0x55585e);for(const k of[-1,1])D(RB(.008,.03,len-.2,ds*.03+k*.17,.48,zc),0x9aa0a6);
-      for(let z=z0+.2;z<z1;z+=.5){D(CY(.004,.004,.1,ds*.03+.16,.48,z,6),0x6d737a);L(RB(.02,.006,.012,ds*.03+.15,.575,z),0xfff3d6);}
-      // the abutment on the far bank, and white water and foam below the spillway (the river runs on downstream as before)
-      D(RB(.6,.5,.3,ds*.1,-.02,z1+.15),CON2);D(RB(.6,.5,.2,ds*.1,-.02,z0-.05),CON2);
-      D(RB(.34,.005,len-.2,ds*.68,.002,zc),0xd3e8ec);for(let i=0;i<nb*2;i++){const z=z0+.08+i*(z1-z0-.16)/(nb*2);D(RB(.1+((i*37)%5)*.035,.004,.035,ds*(.95+((i*13)%4)*.05),.003,z),0xc4e0e5);}
-      // powerhouse at the downstream toe: turbine hall with tall windows and a crane rail roof, draft-tube outlets at the water,
-      // control building, transformer yard behind a fence and a lattice tower taking the line out
-      W('ind',.62,FLOOR*2.2,.7,ds*.55,0,.55,0xd9d4c8);D(RB(.66,.02,.74,ds*.55,FLOOR*2.2,.55),0x5a5f66);for(let k=0;k<4;k++)GL(RB(.004,.16,.1,ds*(.55+.311),.05,.28+k*.18),0x6f9bb8);
-      for(let k=0;k<3;k++){D(RB(.12,.07,.006,ds*.62,0,.905+(k-1)*0),0x2b2f36);}for(let k=0;k<3;k++)D(RB(.14,.08,.03,ds*(.38+k*.17),-.02,.92),0x2b2f36);
-      W('res',.4,FLOOR*1.3,.3,-ds*.55,0,-.55,0xe0dcd2);D(RB(.42,.014,.32,-ds*.55,FLOOR*1.3,-.55),0x5a5f66);for(let k=0;k<3;k++)GL(RB(.08,.06,.004,-ds*(.55-.12+k*.12),.05,-.399),0x6f9bb8);
-      for(let k=0;k<3;k++){const x=-ds*(.25+k*.22);D(RB(.12,.1,.09,x,0,.15),0x607d8b);for(let j=0;j<3;j++)D(CY(.01,.01,.06,x-.03+j*.03,.1,.15,6),0x8d6e63);D(RB(.01,.2,.01,x,0,.35),0x9aa0a6);}
-      D(RB(.7,.01,.01,-ds*.47,.2,.35),0x9aa0a6);
-      {const tx=-ds*.7,tz=-.75,h=.6;for(const [a,c] of [[-1,-1],[1,-1],[-1,1],[1,1]])D(new THREE.CylinderGeometry(.004,.006,h,4).translate(tx+a*.04,h/2,tz+c*.04).rotateY(0),0x8a9097);
+    case 'hydro':{/* the dam's powerhouse on the bank just below the dam, +z facing the river: the turbine hall stands at the water with
+      its draft-tube outlets churning into the river, two steel penstocks bring the water from the dam's intake (on the upstream
+      side, b.up), a control building, the transformer yard and a lattice tower carrying the line away. The dam itself is drawn
+      across the river from its own record (buildDamG) */
+      const up=b.up||1;D(RB(1.96,.004,1.96,0,0,0),0xb9b4a8);
+      W('ind',.9,FLOOR*2.3,.62,0,0,.6,0xd9d4c8);D(RB(.94,.02,.66,0,FLOOR*2.3,.6),0x5a5f66);for(let k=0;k<5;k++)GL(RB(.1,.17,.004,-.36+k*.18,.06,.29),0x6f9bb8);
+      for(let k=0;k<3;k++){D(RB(.16,.07,.05,-.25+k*.25,-.03,.95),0x2b2f36);D(RB(.2,.004,.16,-.25+k*.25,.003,1.06),0xd3e8ec);}/* outlets and their boils */
+      for(const o of[-.14,.14]){const g=new THREE.CylinderGeometry(.045,.045,.5,10).rotateZ(Math.PI/2).translate(up*.7,.12,o+.45);D(g,0x56626b);D(RB(.08,.12,.08,up*.92,0,o+.45),0x9a958b);}
+      W('res',.42,FLOOR*1.3,.3,-up*.6,0,-.6,0xe0dcd2);D(RB(.44,.014,.32,-up*.6,FLOOR*1.3,-.6),0x5a5f66);for(let k=0;k<3;k++)GL(RB(.08,.06,.004,-up*(.6-.12+k*.12),.05,-.449),0x6f9bb8);
+      for(let k=0;k<3;k++){const x=up*(.05-k*.25);D(RB(.12,.1,.09,x,0,-.1),0x607d8b);for(let j=0;j<3;j++)D(CY(.01,.01,.06,x-.03+j*.03,.1,-.1,6),0x8d6e63);D(RB(.01,.2,.01,x,0,-.3),0x9aa0a6);}
+      D(RB(.7,.01,.01,-up*.2,.2,-.3),0x9aa0a6);
+      {const tx=up*.7,tz=-.75,h=.6;for(const[a,c]of[[-1,-1],[1,-1],[-1,1],[1,1]])D(new THREE.CylinderGeometry(.004,.006,h,4).translate(tx+a*.04,h/2,tz+c*.04),0x8a9097);
         for(let y=.1;y<h;y+=.1)D(RB(.09-y*.06,.006,.09-y*.06,tx,y,tz),0x8a9097);D(RB(.24,.008,.01,tx,h-.05,tz),0x8a9097);D(RB(.18,.008,.01,tx,h-.15,tz),0x8a9097);}
-      fence(0x8a9097,.07,[0,.2]);tree(ds*.85,-.85,.8);tree(-ds*.15,-.88,.7);break;}
+      fence(0x8a9097,.07,[0,.2]);tree(-up*.85,-.85,.8);break;}
     case 'nuclear':{D(RB(2.96,.004,2.96,0,0,0),0xbdb7aa);const ps=asphalt(1.1,.3,-.7,1.15);
       const tower=(x,z)=>{const pts=[[.44,0],[.38,.3],[.3,.66],[.28,.82],[.31,1.02]].map(([r,y])=>new THREE.Vector2(r,y));const g=new THREE.LatheGeometry(pts,28).translate(x,0,z);D(g,0xd6d3cc);const gi=new THREE.LatheGeometry(pts.map(p=>new THREE.Vector2(p.x-.012,p.y)).reverse(),28).translate(x,0,z);D(gi,0xa8a49c);
         for(let i=0;i<14;i++){const a=i/14*Math.PI*2;D(new THREE.BoxGeometry(.02,.06,.02).translate(x+Math.cos(a)*.43,.03,z+Math.sin(a)*.43),0x8d8a84);}D(CY(.29,.29,.01,x,.85,z,24),0x7d7a74);
@@ -4917,7 +4915,7 @@ function roadWork(t,delay){if(roadWorks.length>90||!t)return;if(t.ix==='rbig'||t
 function roadWorkStep(dt){for(let i=roadWorks.length-1;i>=0;i--){const w=roadWorks[i];{const tl=w.g.userData.tl;if(tl&&(tl.ix==='rbig'||tl.ix==='round'||tl.ix==='ichg'||!tl.road&&!tl.rail&&!tl.metro&&!tl.runway||ringPart(tl)||isJn(tl)&&w.g.userData.lane))w.t=Math.max(w.t,w.life);/* an interchange built over the works: the crew leaves */if(tl&&(w.ck=(w.ck||0)-dt)<=0){w.ck=.5;if(inIchg(tl))w.t=Math.max(w.t,w.life);}}w.t+=dt;w.g.visible=w.t>0;{const tl=w.g.userData.tl;if(tl)w.g.position.y=tl.ix==='gs'?.012:.012+(tl._eh||0);}if(w.t>0){w.r.position.x=Math.sin(w.t*1.4)*.25;w.r.rotation.y=Math.cos(w.t*1.4)>0?0:Math.PI;if(w.g.userData.wk)workerAnim(w.g.userData.wk,w.t);}if(w.t>w.life){scene.remove(w.g);roadWorks.splice(i,1);}}}
 function lotRoadsDirty(t,b){for(let dz=-1;dz<=LZ(b);dz++)for(let dx=-1;dx<=LX(b);dx++){const n=T(t.x+dx,t.z+dz);if(n&&n.road)markDirty(n);}}
 function placeBuilding(t,b,instant){
-  FLOWC=null;/* outlets change the dirty-water map */
+  FLOWC=null;/* outlets change the dirty-water map */if(b&&b.kind==='hydro'&&b.dam){DRAINS=DRAINS.filter(R=>R.id!==key(t));setTimeout(damsSync,0);}
   try{Disaster.clearRuins(wx(t.x)-.5,wx(t.z)-.5,wx(t.x)+LX(b)-.5,wx(t.z)+LZ(b)-.5);}catch(e){}/* rubble of a lost building is cleared first */
   lampsDirty=true;lotRoadsDirty(t,b);// benches and planters step away from the new frontage
   t.b=b; t.tree=false; t.zone=b.zone||null;markDirty(t);if(b.seed==null)b.seed=Math.random()*1000;if(b.zone&&b.auto&&!b.custom)bizPick(t,b);_gsT=-1e9;/* its driveway counts at once */if(b.kind==='train'||b.kind==='metro')for(const n of stationTilesAround(t))if(n.rail||n.metro)markDirty(n);
@@ -4931,7 +4929,7 @@ function placeBuilding(t,b,instant){
 }
 function rebuild(t){const o=objs[key(t)]||(objs[key(t)]={});if(o.b&&!(t.b&&t.b.zone))disposeSigns(o.b);if(t.b&&t.b.zone){if(o.b){scene.remove(o.b);disposeGroup(o.b);o.b=null;}if(o.site)consEnd(o);delete t.b.uc;o.baked=true;o.grow=1;markDirty(t);dirty=true;return;}if(o.b){scene.remove(o.b);}o.b=buildMesh(t);scene.add(o.b);dirty=true;}
 function removeBuilding(t){_gsT=-1e9;
-  FLOWC=null;{const t0=t.ref!=null?G.tiles[t.ref]:t;if(t0&&t0.b&&t0.b.kind==='hydro')setTimeout(syncDams,0);}
+  FLOWC=null;{const t0=t.ref!=null?G.tiles[t.ref]:t;if(t0&&t0.b&&t0.b.kind==='hydro'&&t0.b.dam){damRemoved(t0,t0.b);setTimeout(damsSync,0);}}
   if(t.ref!=null)t=G.tiles[t.ref];lampsDirty=true;if(t.b)lotRoadsDirty(t,t.b);// street furniture and the paved frontage in front of the lot are re-laid
   if(!t.b)return;if(t.b.kind==='train'||t.b.kind==='metro'){const b0=t.b;setTimeout(()=>{for(const n of stationTilesAround({x:t.x,z:t.z,b:b0}))if(n.rail||n.metro)markDirty(n);},0);}
   for(let dz=0;dz<LZ(t.b);dz++)for(let dx=0;dx<LX(t.b);dx++){const n=T(t.x+dx,t.z+dz);if(!n)continue;n.ref=null;if(n!==t){if(t.b.zone)n.zone=t.b.zone;drawTile(n);}}
@@ -4987,7 +4985,7 @@ function computeCoverage0(){
   const grids=[];for(const t of roots()){const b=t.b;if(!b.kind||b.uc||!fleetOK(b))continue;const s=SERV[b.kind];if(s.grid){grids.push(t);continue;}
     if(s.cat==='tr'){b.conn=termConnected(t);if(!terminalStats(b).ok||!b.conn)continue;}
     if(b.kind==='waterintake')b._dirt=intakeDirt(t);
-    const um=uMod(b),cx=t.x+(LX(b)-1)/2, cz=t.z+(LZ(b)-1)/2, lv=s.cat==='tr'?1:Math.min(3,b.lv||1), r=s.r*LV_R[lv-1]*(.75+.25*(b.fund??100)/100)*um.r;
+    const um=uMod(b),cx=t.x+(LX(b)-1)/2, cz=t.z+(LZ(b)-1)/2, lv=s.cat==='tr'?1:Math.min(3,b.lv||1), r=s.r*LV_R[lv-1]*(.75+.25*(b.fund??100)/100)*um.r*(b.kind==='hydro'&&b.dam?clamp((b.dam.lvl||0)/DAM_L,0,1):1);/* a dam makes power from the height of water it holds back: none until the pool rises */
     for(let z=Math.max(0,Math.floor(cz-r));z<=Math.min(N-1,cz+r);z++)for(let x=Math.max(0,Math.floor(cx-r));x<=Math.min(N-1,cx+r);x++){
       const d=Math.hypot(x-cx,z-cz);if(d<=r){let v=cov[z*N+x];if(v===COV0)v=cov[z*N+x]={};v[s.cov]=(v[s.cov]||0)+lv;if(s.cov==='water'){if(b.kind==='waterintake'&&b._dirt>.15)v.dirtyw=1;else v.wclean=1;}if(s.cov2)v[s.cov2]=(v[s.cov2]||0)+1;if(s.poll&&d<s.poll*um.poll)v.poll=1;if(um.clean)v.cleanw=Math.max(v.cleanw||0,um.clean);if(s.cat==='tr')v.comfort=Math.max(v.comfort||0,terminalStats(b).comfort);}
     }
@@ -6490,6 +6488,9 @@ function updateCars(dt){
     /* a car standing on a tile that has since become a junction (the player built a cross road or a roundabout under it) came
        from no arm: its way across would cut through the island, so it is taken away and placed again like a car under a building site */
     if(c.a&&c.prev===c.a&&!c.line&&(isJn(c.a)||ringPart(c.a))&&c.shown!==false){c.a=null;}
+    /* the road under a car was rebuilt while it was on it (a junction or a roundabout put on the road, an arm added): its way
+       across was worked out for the old layout and would now run over the island or the kerbs, so it is taken away and placed again */
+    if(c.a&&!c.line&&c.shown!==false){const sg=(c.a.ix||'')+roadMask(c.a)+(ringPart(c.a)?'r':'')+(c.b&&c.b!==c.a?'>'+(c.b.ix||'')+roadMask(c.b)+(ringPart(c.b)?'r':''):'');if(c._sgT!==c.a){c._sgT=c.a;c._sg=sg;}else if(c._sg!==sg){c._sgT=null;c.a=null;}}
     if(!c.a||!c.a.road||!c.b||!c.b.road||(c.prev&&!c.prev.road)){if(!spawnCar(c,roads,onTile,k<active*.5&&!c.everShown,c.thru?hwEx:null)){if(c.shown!==false)setCar(c,k,true);c.shown=false;c.a=null;continue;}}c.everShown=true;
     c.shown=true;if(c.cur==null)c.cur=c.sp*.6;
     // distance (in tile units along the path) to the nearest car ahead in the same lane
@@ -7830,33 +7831,216 @@ function waterFace(t,sz){if(!t)return null;const w=(x,z)=>{const n=T(x,z);return
   const sides=[[Math.PI,(i)=>w(t.x+i,t.z-1)],[0,(i)=>w(t.x+i,t.z+sz)],[-Math.PI/2,(i)=>w(t.x-1,t.z+i)],[Math.PI/2,(i)=>w(t.x+sz,t.z+i)]];
   for(const[r,f]of sides){let c=0;for(let i=0;i<sz;i++)c+=f(i);if(c>bc){bc=c;best=r;}}return best;}
 const wFace=(s,t,sz)=>s.wside?waterFace(t,sz):seaFace(t,sz);
-/* hydroelectric dam: from the 2x2 powerhouse lot on one bank, straight across a FLOWING river (water that runs on to the sea) to land
-   on the other bank. Returns the width in tiles, the water tiles it closes and which side is downstream, or why it cannot be built */
-function hydroSpan(t,rot){if(!t)return{why:'no site'};const F=flowData();const ux=Math.round(Math.sin(rot)),uz=Math.round(Math.cos(rot)),px=Math.round(Math.cos(rot)),pz=Math.round(-Math.sin(rot));
-  // the two tile columns of the lot, followed out across the water from the lot's water-side edge
-  const base=(i)=>{const ox=ux>0?2:ux<0?-1:0,oz=uz>0?2:uz<0?-1:0;return[t.x+ox+(ux?0:(px>0?i:1-i)),t.z+oz+(uz?0:(pz>0?i:1-i))];};
-  let W=-1;const tiles=[];for(let i=0;i<2;i++){let [x,z]=base(i),k=0;for(;k<14;k++){const q=T(x+ux*k,z+uz*k);if(!q||!q.water)break;if(q.road||q.b||q.rail||q.dam)return{why:'something is already built on the water there'};tiles.push(q);}
-    const far=T(x+ux*k,z+uz*k);if(!far)return{why:'the river runs off the map there'};if(k===0)return{why:'needs the river right in front of it'};if(k>12)return{why:'the river is too wide there (12 tiles at most)'};if(W>=0&&Math.abs(W-k)>1)return{why:'the banks are uneven there'};W=Math.max(W,k);}
-  if(W<2)return{why:'the river is too narrow there (2 tiles at least)'};
-  let fx=0,fz=0,fl=0;for(const q of tiles){const i=key(q);if(F&&F.dist[i]>0){fx+=F.fx[i];fz+=F.fz[i];fl++;}}if(!fl)return{why:'needs flowing water: a river, not the sea or a lake'};
-  const l=Math.hypot(fx,fz)||1;fx/=l;fz/=l;if(Math.abs(fx*ux+fz*uz)>.6)return{why:'the dam must cross the river, not run along it'};
-  return{W,tiles,ds:Math.sign(fx*px+fz*pz)||1};}
-function syncDams(){if(!G)return;for(const t of G.tiles)if(t.dam){if(t.icv===t.dam)t.icv=null;t.dam=null;}for(const t of G.tiles){const b=t.b;if(!b||t.ref!=null||b.kind!=='hydro')continue;const H=hydroSpan0(t,b);if(H)for(const q of H){q.dam=key(t);if(q.icv==null)q.icv=key(t);}}}/* (the dam's water is taken like an interchange's ground: no road, rail or building can be put on it) */
-/* the water tiles a built dam closes (stored span, so later changes to the river do not move it) */
-function hydroSpan0(t,b){const W=b.span||0;if(!W)return null;const rot=b.rot||0,ux=Math.round(Math.sin(rot)),uz=Math.round(Math.cos(rot)),px=Math.round(Math.cos(rot)),pz=Math.round(-Math.sin(rot)),out=[];
-  for(let i=0;i<2;i++){const ox=ux>0?2:ux<0?-1:0,oz=uz>0?2:uz<0?-1:0,x=t.x+ox+(ux?0:(px>0?i:1-i)),z=t.z+oz+(uz?0:(pz>0?i:1-i));for(let k=0;k<W;k++){const q=T(x+ux*k,z+uz*k);if(q&&q.water)out.push(q);}}return out;}
+/* ===== hydroelectric dams and their reservoirs =====
+   A dam is put on any stretch of a flowing river: it runs straight across, from bank to bank, square to the flow. Its top carries a
+   street (a real road, joined to the land on both banks). Its powerhouse stands on the bank just downstream. Behind the dam the
+   water rises to the dam's pool level, 5 m above the river, and spreads over every piece of land lower than that which it can
+   reach - the way a real reservoir fills. Where the land around it is low enough for the water to find a way round the dam and back
+   into the river below, it does: the pool can then only rise to that low point (plus the water running over it), and that
+   water floods the low land on its way. Raising the banks (Landscaping: Raise) keeps it in; a raised road embankment holds it too.
+   The level rises over a minute or two, so the spreading water can be seen and stopped. Land that ends up above the water (raised
+   later) dries out again. Removing the powerhouse removes the dam and the reservoir drains away.
+   The dam's state lives in its powerhouse building (b.dam), so it is saved, loaded and undone with it. */
+let DF_BEST=null,DF_HP=null,DF_HK=null;const DAM_L=.2,DAM_CREST=.32,DAM_OVER=.03,DAM_SPAN=20,DAM_RISE=.004;
+// a tile in a dam's own frame: u along the dam line, v across it (+v is downstream)
+const dAt=(d,u,v)=>d.ax==='x'?T(u,d.c+v*d.ds):T(d.c+v*d.ds,u);
+function damLine(d){const o=[];for(let u=d.a0;u<=d.a1;u++){const q=dAt(d,u,0);if(q)o.push(q);}return o;}
+// the ground's height on a tile (average of its corners) - what decides whether water can stand there
+const tileH=t=>{if(!HH)return 0;const W=N+1,k=t.z*W+t.x;return(HH[k]+HH[k+1]+HH[k+W]+HH[k+W+1])/4;};
+let DAMS=[];/* powerhouse tiles of the dams */
+const damsSync=()=>{DAMS=G?G.tiles.filter(t=>t.b&&t.ref==null&&t.b.kind==='hydro'&&t.b.dam):[];for(const t of G?G.tiles:[])if(t.dam!=null&&!DAMS.some(h=>h.b.dam&&key(h)===t.dam))t.dam=null;for(const h of DAMS){const D=h.b.dam;if(!D.toJSON)Object.defineProperty(D,'toJSON',{enumerable:false,value(){return{ax:this.ax,c:this.c,ds:this.ds,a0:this.a0,a1:this.a1,wl:this.wl,lvl:this.lvl||0,top:this.top||0,fl:this.fl||[]};}});/* only the dam's own record is saved (not the working sets) */for(const q of damLine(h.b.dam))q.dam=key(h);for(const k of h.b.dam.fl||[]){const q=G.tiles[k];if(q&&q.water)q.resv=key(h);}}damGDirty=true;G._elD=true;};
+// where a dam would go for a click on the river at tile t: the line across, its access road on both banks, the powerhouse lot
+function planDam(t){if(!t||!t.water)return{why:'tap a river: the dam is built straight across it'};if(t.road||t.dam!=null||t.b)return{why:'something is already built on the water there'};
+  const F=flowData();if(!F||!(F.dist[key(t)]>0)||t.dug)return{why:'needs a flowing river (not the sea, a lake or a canal)'};
+  let fx=0,fz=0;for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){const q=T(t.x+dx,t.z+dz);if(q&&q.water&&F.dist[key(q)]>0){fx+=F.fx[key(q)];fz+=F.fz[key(q)];}}
+  if(!fx&&!fz)return{why:'needs a flowing river'};
+  const ax=Math.abs(fx)>=Math.abs(fz)?'z':'x',d={ax,c:ax==='z'?t.x:t.z,ds:(ax==='z'?Math.sign(fx):Math.sign(fz))||1,a0:ax==='x'?t.x:t.z};d.a1=d.a0;
+  for(const s of[-1,1]){for(;;){const u=s<0?d.a0-1:d.a1+1,q=dAt(d,u,0);if(!q)return{why:'the river runs off the map there'};if(!q.water)break;if(s<0)d.a0=u;else d.a1=u;if(d.a1-d.a0+1>DAM_SPAN)return{why:'the river is too wide there ('+DAM_SPAN*25+' m at most)'};}}
+  for(const q of damLine(d))if(q.road||q.b||q.ref!=null||q.rail||q.metro||q.dam!=null||q.icv||q.cvo||q.cv||!owned(q))return{why:owned(q)?'a bridge or something else is already on the water there':'you need to own the land on both banks'};
+  // the water above and below the dam must be the same river: a second channel round the dam would let it all run past
+  {const line=new Set(damLine(d).map(key)),up=new Set(),q=[];for(let u=d.a0;u<=d.a1;u++){const n=dAt(d,u,-1);if(n&&n.water&&!line.has(key(n))){up.add(key(n));q.push(n);}}
+    for(let h=0;h<q.length&&h<60000;h++){for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=T(q[h].x+a,q[h].z+b);if(!n||!n.water||line.has(key(n))||up.has(key(n)))continue;for(let u=d.a0;u<=d.a1;u++)if(dAt(d,u,1)===n)return{why:'the river runs round this spot in another channel: the dam would not hold it back'};up.add(key(n));q.push(n);}}}
+  // the street on top lands on both banks (up to 3 tiles of approach road, stopping at an existing road)
+  d.app=[[],[]];for(const[i,s,u]of[[0,-1,d.a0-1],[1,1,d.a1+1]])for(let k=0;k<3;k++){const q=dAt(d,u+s*k,0);if(!q||q.water||q.road)break;if(q.b||q.ref!=null||q.rail||q.metro||q.runway||q.icv||q.cvo||q.cv||!owned(q)){if(k===0)return{why:'the bank at each end of the dam must be free land or a road'};break;}d.app[i].push(q);}
+  // the powerhouse: a 2x2 lot on a bank just downstream of the dam, beside its access road, facing the river
+  const free=q=>q&&!q.water&&!q.road&&!q.b&&q.ref==null&&!q.rail&&!q.metro&&!q.runway&&!q.icv&&!q.cvo&&!q.cv&&owned(q);let ph=null;
+  const banks=[[-1,d.a0-1],[1,d.a1+1]];const cu=ax==='x'?t.x:t.z;banks.sort((A,B)=>Math.abs(A[1]-cu)-Math.abs(B[1]-cu));
+  for(const[s,u]of banks){const ts=[dAt(d,u,1),dAt(d,u+s,1),dAt(d,u,2),dAt(d,u+s,2)];if(!ts.every(free))continue;const x0=Math.min(...ts.map(q=>q.x)),z0=Math.min(...ts.map(q=>q.z)),wd=-s;/* the river is towards -s along u */
+    const vx=ax==='x'?wd:0,vz=ax==='x'?0:wd;ph={t:T(x0,z0),rot:Math.atan2(vx,vz),bank:s};break;}
+  if(!ph)return{why:'needs a free 2×2 piece of land on a bank just below the dam for its powerhouse'};
+  d.wl=Math.max(1,Math.min(d.app[0].length,d.app[1].length));d.ph=ph;return d;}
+// the reservoir: how high the pool can stand (its target, or lower where the water finds a way round the dam) and which tiles it covers
+function damGround(q,orig){return orig?-1:Math.max(tileH(q),q.road&&!q.water?Math.max(q._eh||0,q._ba||0):0);}
+function damFlood(d,lvl,id){const line=new Set(damLine(d).map(key));for(const[u,sg]of[[d.a0-1,-1],[d.a1+1,1]])for(let k=0;k<(d.wl||1);k++){const q=dAt(d,u+sg*k,0);if(q)line.add(key(q));}/* (the abutments, where the dam is keyed into each bank, and its embankment wings under the approach road) */const isOrig=q=>q.water&&q.resv!==id&&!(q.resv!=null);
+  // the river below the dam, and the river (and lakes on it) above it (worked out again only after the map or the ground changed)
+  const C=id>=0&&d._c&&(d._c.v===waterVer||performance.now()-d._c.t<3000)?d._c:null;const DW=C?C.DW:new Set(),UW=C?C.UW:[],uws=C?C.uws:new Set();if(!C){const q=[];for(let u=d.a0;u<=d.a1;u++){const n=dAt(d,u,1);if(n&&isOrig(n)&&!line.has(key(n))){DW.add(key(n));q.push(n);}}
+    for(let h=0;h<q.length;h++)for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=T(q[h].x+a,q[h].z+b);if(n&&isOrig(n)&&!line.has(key(n))&&!DW.has(key(n))){DW.add(key(n));q.push(n);}}}
+  {for(let u=d.a0;u<=d.a1;u++){const n=dAt(d,u,-1);if(n&&n.water&&!line.has(key(n))&&!uws.has(key(n))){uws.add(key(n));UW.push(n);}}
+    for(let h=0;h<UW.length;h++)for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=T(UW[h].x+a,UW[h].z+b);if(n&&n.water&&(isOrig(n)||n.resv===id)&&!line.has(key(n))&&!DW.has(key(n))&&!uws.has(key(n))&&isOrig(n)){uws.add(key(n));UW.push(n);}}}
+  // the lowest way round the dam (priority flood from the river above to the river below)
+  let S=C?C.S:Infinity,spill=C?C.spill:null;if(!C){const best=DF_BEST||(DF_BEST=new Float32Array(N*N));best.fill(9);const HP=DF_HP||(DF_HP=new Float32Array(N*N*2)),HK=DF_HK||(DF_HK=new Int32Array(N*N*2));let hn=0;
+    const push=(p,k)=>{if(hn>=HP.length)return;let i=hn++;while(i>0){const j=(i-1)>>1;if(HP[j]<=p)break;HP[i]=HP[j];HK[i]=HK[j];i=j;}HP[i]=p;HK[i]=k;};
+    const pop=()=>{const p=HP[0],k=HK[0];hn--;if(hn>0){const lp=HP[hn],lk=HK[hn];let i=0;for(;;){const l=2*i+1,r=l+1;let m=-1,mp=lp;if(l<hn&&HP[l]<mp){m=l;mp=HP[l];}if(r<hn&&HP[r]<mp){m=r;mp=HP[r];}if(m<0)break;HP[i]=HP[m];HK[i]=HK[m];i=m;}HP[i]=lp;HK[i]=lk;}return[p,k];};
+    for(const q of UW){best[key(q)]=-1;push(-1,key(q));}
+    while(hn){const[p,k]=pop();if(p>best[k])continue;if(p>=DAM_L+DAM_OVER)break;const x=k%N,z=(k-x)/N;for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=T(x+a,z+b);if(!n)continue;const nk=key(n);if(line.has(nk))continue;
+      if(DW.has(nk)){if(Math.max(p,0)<S){S=Math.max(p,0);spill=G.tiles[k];}continue;}const np=Math.max(p,damGround(n,isOrig(n)));if(np<best[nk]){best[nk]=np;push(np,nk);}}
+      if(S<Infinity)break;}}
+  if(!C&&id>=0)d._c={v:waterVer,t:performance.now(),DW,UW,uws,S,spill};
+  const top=Math.min(DAM_L,S+DAM_OVER);lvl=lvl==null?top:Math.min(lvl,top);
+  // every tile the water reaches at that level, nearest first
+  const reg=[],seen=new Set(uws);for(const q of UW)reg.push(q);
+  for(let h=0;h<reg.length;h++)for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=T(reg[h].x+a,reg[h].z+b);if(!n)continue;const nk=key(n);if(seen.has(nk)||line.has(nk)||DW.has(nk))continue;
+    if(n.water&&(isOrig(n)||n.resv===id)){if(isOrig(n)||damGround(n,false)<lvl){seen.add(nk);reg.push(n);}continue;}
+    if(n.b&&n.b.kind==='hydro'&&n.b.dam===d)continue;if(n.ref!=null&&G.tiles[n.ref]&&G.tiles[n.ref].b&&G.tiles[n.ref].b.dam===d)continue;
+    if(damGround(n,false)<lvl){seen.add(nk);reg.push(n);}}
+  return{top,lvl,S,spill,reg,uw:uws};}
+// water reaching a piece of land: what stood there is lost (as in a real flooded valley)
+function floodTile(t,id,rep){if(t.b||t.ref!=null){const r=t.ref!=null?G.tiles[t.ref]:t;if(r&&r.b){rep.b++;removeBuilding(r);}}
+  if(t.cv||t.cvo){const n=removeCurve(t.cv||t.cvo);rep.r+=n||1;}
+  if(t.road){rep.r++;if(t.ix==='ichg'||t.ix==='rbig'||t.ix==='slip')ixNeighbourDirty(t);t.road=false;t.xw=false;t.xo=null;t.bs=false;t.sg=t.mk=null;t.toll=false;t.buslane=false;t.ped=false;t.ix=null;t.ixv=null;t.el=t.elx=t.elz=0;}
+  if(t.rail||t.metro||t.runway||t.tram)rep.r++;t.rail=t.metro=t.runway=t.tram=t.tst=false;t.zone=null;t.zo=0;if(t.tree){t.tree=false;t.ptree=false;setTree(t);}
+  t.water=true;t.resv=id;redrawAround(t);markDirty(t);}
+function unfloodTile(t){t.water=false;t.resv=null;redrawAround(t);markDirty(t);}
+let damT=0,damGDirty=true,DRAINS=[];
+let damG0=null,damCovL=0,damShoreN=0;
+function damTick(dt){if(!G)return;if(damG0!==G){damG0=G;DRAINS=[];damsSync();}if(DAMS.some(h=>!h.b||!h.b.dam)){DAMS=DAMS.filter(h=>h.b&&h.b.dam);damGDirty=true;}if(damGDirty)buildDamG();damAnim(dt);const sdt=dt*(speed||0);if(!DAMS.length&&!DRAINS.length)return;damT-=dt;
+  // rising (or falling) water is moved every frame; which tiles it covers is worked out twice a second
+  let mv=false;for(const h of DAMS){const D=h.b.dam;if(D.top==null)D.top=0;const tg=D.top;if(Math.abs((D.lvl||0)-tg)>1e-4){D.lvl=(D.lvl||0)+clamp(tg-(D.lvl||0),-DAM_RISE*3*sdt,DAM_RISE*sdt);mv=true;}}
+  for(const R of DRAINS){if(R.lvl>0){R.lvl=Math.max(0,R.lvl-DAM_RISE*4*Math.max(sdt,dt*.5));mv=true;}}
+  if(mv)resvDraw(false);
+  if(damT>0)return;damT=.5;const rep={b:0,r:0};let ch=false;
+  for(const h of DAMS){const D=h.b.dam,id=key(h),F=damFlood(D,D.lvl||0,id);D.top=F.top;D.S=F.S;D._sp=F.spill?key(F.spill):-1;
+    const want=new Set(F.reg.map(key)),have=new Set(D.fl||[]);let nNew=0;
+    for(const q of F.reg){const k=key(q);if(q.water)continue;if(nNew>=80)break;/* the front spreads tile by tile, nearest first */floodTile(q,id,rep);have.add(k);nNew++;ch=true;}
+    for(const k of have)if(!want.has(k)){const q=G.tiles[k];if(q&&q.resv===id){unfloodTile(q);have.delete(k);ch=true;}}
+    D.fl=[...have];D._reg=F.reg.filter(q=>q.water).map(key);
+    if(F.top<DAM_L-.01&&!D._warned){D._warned=1;const sp=F.spill;toast('Hydroelectric dam: the water is running round the dam over low ground'+(sp?' near tile '+sp.x+','+sp.z:'')+', so the reservoir cannot fill and floods the low land. Raise the banks there (Landscaping › Raise) to hold it.',9000);}
+    if(F.top>=DAM_L-.01)D._warned=0;}
+  for(let i=DRAINS.length-1;i>=0;i--){const R=DRAINS[i];if(R.lvl<=0){for(const k of R.fl){const q=G.tiles[k];if(q&&q.resv===R.id)unfloodTile(q);}DRAINS.splice(i,1);ch=true;}}
+  if(rep.b||rep.r)toast('Flooding behind the dam: '+(rep.b?rep.b+' building'+(rep.b>1?'s':'')+' ':'')+(rep.b&&rep.r?'and ':'')+(rep.r?rep.r+' road or track tile'+(rep.r>1?'s':'')+' ':'')+'lost under the water',5000);
+  {let sl=0;for(const h of DAMS)sl+=h.b.dam.lvl||0;if(Math.abs(sl-damCovL)>.01){damCovL=sl;dirty=true;}}
+  /* the river banks' sand and shallows are redrawn once the water has stopped spreading (they lie under the reservoir meanwhile) */
+  if(!ch&&damShoreN){damShoreN=0;shoreDirty=true;}
+  if(ch){damShoreN=1;FLOWC=null;roadsT=0;netT=0;tlDirty=true;lampsDirty=true;treeDirty=true;dirty=true;covDirty();}resvDraw(true);}
+const covDirty=()=>{dirty=true;};
+// the reservoir's water surface: one square per tile at the pool level (the land rising out of it makes the shore)
+// the reservoir's water surface at the pool level, its edge a smooth line through the tiles (as for rivers and the sea), and where
+// the land rises out of it the ground itself makes the shore. Built once per change of the flooded tiles, raised or lowered as the
+// water level moves
+const mkContG=(F,nx,nz,ox,oz,q)=>(Fd,lv,y,hi)=>{const pos=[];let A=[],B=[];
+    const quad=(xa,xb,za,zb)=>pos.push(xa,y,za,xb,y,zb,xb,y,za,xa,y,za,xa,y,zb,xb,y,zb);
+    // clip a polygon (x,z,field,water) to field>=lv, then (hi) to water<=hi: the edge follows the smooth contour, never the grid
+    const clip=(P,O,idx,th,keepAbove)=>{O.length=0;const n=P.length/4;for(let m=0;m<n;m++){const a=m*4,b=((m+1)%n)*4,va=P[a+idx],vb=P[b+idx],ia=keepAbove?va>=th:va<=th,ib=keepAbove?vb>=th:vb<=th;
+      if(ia)O.push(P[a],P[a+1],P[a+2],P[a+3]);if(ia!==ib){const t=(th-va)/(vb-va);O.push(P[a]+(P[b]-P[a])*t,P[a+1]+(P[b+1]-P[a+1])*t,P[a+2]+(P[b+2]-P[a+2])*t,P[a+3]+(P[b+3]-P[a+3])*t);}}return O;};
+    for(let j=0;j<nz-1;j++){let run=-1;const za=oz+j*q,zb=za+q;
+      for(let i=0;i<nx-1;i++){const k0=j*nx+i,k1=k0+1,k3=k0+nx,k2=k3+1,a=Fd[k0],b=Fd[k1],c=Fd[k2],d=Fd[k3];
+        const inA=a>=lv&&b>=lv&&c>=lv&&d>=lv,outA=a<lv&&b<lv&&c<lv&&d<lv;
+        const inH=!hi||(F[k0]<=hi&&F[k1]<=hi&&F[k2]<=hi&&F[k3]<=hi),outH=hi&&F[k0]>hi&&F[k1]>hi&&F[k2]>hi&&F[k3]>hi;
+        if(inA&&inH){if(run<0)run=i;continue;}
+        if(run>=0){quad(ox+run*q,ox+i*q,za,zb);run=-1;}
+        if(outA||outH)continue;
+        const X=ox+i*q;A.length=0;A.push(X,za,a,F[k0],X+q,za,b,F[k1],X+q,zb,c,F[k2],X,zb,d,F[k3]);
+        let P=clip(A,B,2,lv,true);if(hi){const t=A;A=B;B=t;P=clip(A,B,3,hi,false);}
+        for(let m=1;m+1<P.length/4;m++)pos.push(P[0],y,P[1],P[(m+1)*4],y,P[(m+1)*4+1],P[m*4],y,P[m*4+1]);}
+      if(run>=0)quad(ox+run*q,ox+(nx-1)*q,za,zb);}
+    const g=new THREE.BufferGeometry(),pa=new Float32Array(pos);
+    // every triangle facing up
+    for(let k=0;k<pa.length;k+=9){const ux=pa[k+3]-pa[k],uz=pa[k+5]-pa[k+2],vx=pa[k+6]-pa[k],vz=pa[k+8]-pa[k+2];if(uz*vx-ux*vz<0)for(let r=0;r<3;r++){const tt=pa[k+3+r];pa[k+3+r]=pa[k+6+r];pa[k+6+r]=tt;}}
+    g.setAttribute('position',new THREE.BufferAttribute(pa,3));const uv=new Float32Array(pa.length/3*2);for(let k=0,m=0;k<pa.length;k+=3,m+=2){uv[m]=pa[k]*.6;uv[m+1]=-pa[k+2]*.6;}g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    const nr=new Float32Array(pa.length);for(let k=1;k<nr.length;k+=3)nr[k]=1;g.setAttribute('normal',new THREE.BufferAttribute(nr,3));return g;};
+const resvG=new THREE.Group();scene.add(resvG);let resvKey='';
+function resvDraw(full){if(!G)return;const sets=[];for(const h of DAMS){const D=h.b.dam;if(!(D.lvl>.002)||!D._reg||!D._reg.length)continue;sets.push([key(h),D._reg,D]);}for(const R of DRAINS)if(R.lvl>.002&&R.reg.length)sets.push(['d'+R.id,R.reg,R]);
+  const k=sets.map(q=>q[0]+':'+q[1].length+':'+(q[1][0]||0)+':'+(q[1][q[1].length-1]||0)).join('|');
+  if(k!==resvKey&&(full!=='force'?performance.now()-(resvDraw.t||0)>1500||!resvG.children.length:true)){resvKey=k;resvDraw.t=performance.now();for(const m of resvG.children)m.geometry.dispose();resvG.clear();
+    const S=new Uint8Array(N*N);for(const[,reg,D]of sets){S.fill(0);for(const k of reg)S[k]=1;let x0=N,x1=-1,z0=N,z1=-1;for(const q of reg){const x=q%N,z=(q-x)/N;if(x<x0)x0=x;if(x>x1)x1=x;if(z<z0)z0=z;if(z>z1)z1=z;}
+      x0=Math.max(0,x0-1);z0=Math.max(0,z0-1);x1=Math.min(N-1,x1+1);z1=Math.min(N-1,z1+1);const Rs=2,nx=(x1-x0+1)*Rs+1,nz=(z1-z0+1)*Rs+1,F=new Float32Array(nx*nz);
+      const W=(x,z)=>x>=0&&z>=0&&x<N&&z<N?S[z*N+x]:0;
+      for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const px=x0+i/Rs-.5,pz=z0+j/Rs-.5,ax=Math.floor(px),az=Math.floor(pz),fx=px-ax,fz=pz-az;
+        F[j*nx+i]=(W(ax,az)*(1-fx)+W(ax+1,az)*fx)*(1-fz)+(W(ax,az+1)*(1-fx)+W(ax+1,az+1)*fx)*fz;}
+      const g=mkContG(F,nx,nz,x0-N/2,z0-N/2,1/Rs)(F,.35,0);const m=new THREE.Mesh(g,resvMat);m.receiveShadow=true;m.userData.D=D;m.renderOrder=1;resvG.add(m);}}
+  for(const m of resvG.children)m.position.y=(m.userData.D.lvl||0)+.004;}
+const resvMat=waterMatW;/* the same water as the river */
+// moving water: white-water streaks running down the spillway chutes and foam drifting away below them
+const damTex=(fn)=>{const c=document.createElement('canvas');c.width=64;c.height=256;const x=c.getContext('2d');fn(x);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;return t;};
+const flowTex=damTex(x=>{x.fillStyle='rgba(205,232,238,.55)';x.fillRect(0,0,64,256);for(let i=0;i<90;i++){const a=Math.random()*64,y=Math.random()*256,l=20+Math.random()*60;x.fillStyle=`rgba(255,255,255,${.35+Math.random()*.5})`;x.fillRect(a,y,1+Math.random()*3,l);x.fillRect(a,y-256,1+Math.random()*3,l);}});
+const foamTex=damTex(x=>{x.clearRect(0,0,64,256);for(let i=0;i<260;i++){const a=Math.random()*64,y=Math.random()*256,r=1+Math.random()*5;x.fillStyle=`rgba(255,255,255,${.25+Math.random()*.55})`;x.beginPath();x.arc(a,y,r,0,7);x.fill();}});
+const damMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.85,side:THREE.DoubleSide}),
+  flowMat=new THREE.MeshStandardMaterial({map:flowTex,transparent:true,opacity:.9,roughness:.2,depthWrite:false,side:THREE.DoubleSide}),
+  damFoamMat=new THREE.MeshStandardMaterial({map:foamTex,transparent:true,opacity:.85,roughness:.4,depthWrite:false});
+const damGrp=new THREE.Group();scene.add(damGrp);
+// the dam across the river, from each powerhouse's record: a concrete gravity dam with an ogee spillway, piers carrying the road
+// deck, steel radial gates holding the pool, solid (non-overflow) blocks and abutments at the banks
+function buildDamG(){damGDirty=false;for(const m of damGrp.children){m.geometry.dispose();}damGrp.clear();if(!G)return;
+  for(const h of DAMS){const D=h.b.dam,n=D.a1-D.a0+1,parts=[],CON=0xc9c5bb,CON2=0xb3aea3,STL=0x5d7584;
+    const box=(u0,u1,v0,v1,y0,y1,c)=>parts.push([new THREE.BoxGeometry(u1-u0,y1-y0,v1-v0).translate((u0+u1)/2,(y0+y1)/2,(v0+v1)/2),c]);
+    const uA=-.5-.35,uB=n-.5+.35;
+    // body: vertical upstream face, spillway crest at 3 m, the curved chute down to the apron (shape in V,Y; extruded along U)
+    {const sh=new THREE.Shape(),P=[[-.13,-.14],[.58,-.14],[.58,-.02],[.4,.0],[.22,.05],[.1,.105],[.04,.12],[-.13,.12]];sh.moveTo(-P[0][0],P[0][1]);for(const q of P.slice(1))sh.lineTo(-q[0],q[1]);sh.closePath();
+      const g=new THREE.ExtrudeGeometry(sh,{depth:uB-uA,bevelEnabled:false});g.translate(0,0,uA);g.rotateY(Math.PI/2);parts.push([g,CON]);}
+    // non-overflow blocks at each end and the abutments keyed into the banks, up to the road deck
+    for(const[a,b]of[[uA-.3,.05],[n-.95,uB+.3]])box(a,b,-.2,.42,-.14,.29,CON2);
+    // piers between the spillway bays carry the deck; a steel radial gate in each bay holds the pool (water runs under it)
+    const u0=.05,u1=n-1-.05,nb=Math.max(1,Math.round((u1-u0)/.32)),bw=(u1-u0)/nb;
+    for(let i=0;i<=nb;i++){const u=u0+i*bw;box(u-.03,u+.03,-.16,.24,.1,.29,CON2);box(u-.03,u+.03,-.2,-.16,.1,.24,CON2);}
+    for(let i=0;i<nb;i++){const u=u0+(i+.5)*bw;box(u-bw/2+.035,u+bw/2-.035,-.11,-.09,.15,.245,STL);box(u-bw/2+.035,u+bw/2-.035,-.1,.02,.243,.25,STL);}
+    // hoist house on top of each pier pair? (no: the deck is the street) - instead a lamp at every second pier is part of the street
+    const M=new THREE.Matrix4(),eU=D.ax==='x'?new THREE.Vector3(1,0,0):new THREE.Vector3(0,0,1),eV=D.ax==='x'?new THREE.Vector3(0,0,D.ds):new THREE.Vector3(D.ds,0,0),o=dAt(D,D.a0,0);
+    M.makeBasis(eU,new THREE.Vector3(0,1,0),eV).setPosition(wx(o.x),0,wx(o.z));
+    for(const[g]of parts)g.applyMatrix4(M);const body=new THREE.Mesh(mergeG(parts,true),damMat);body.castShadow=body.receiveShadow=true;damGrp.add(body);parts.forEach(q=>q[0].dispose());
+    // the water: the pool against the upstream face, the sheet pouring over the crest and down each chute, foam below
+    const strip=new THREE.Mesh(new THREE.PlaneGeometry(uB-uA,.4).rotateX(-Math.PI/2).translate((uA+uB)/2,0,-.32).applyMatrix4(M),resvMat);strip.userData={dam:D,kind:'pool'};damGrp.add(strip);
+    {const pos=[],uv=[],idx=[];const prof=[[-.13,.0],[.04,.13],[.1,.115],[.22,.065],[.4,.012],[.58,-.008],[.75,0]];let vi=0;
+      for(let i=0;i<nb;i++){const ua=u0+i*bw+.035,ub=u0+(i+1)*bw-.035;let acc=0;for(let k=0;k<prof.length;k++){const[v,y]=prof[k];if(k)acc+=Math.hypot(v-prof[k-1][0],y-prof[k-1][1]);for(const u of[ua,ub]){pos.push(u,y+.012,v);uv.push(u===ua?0:(ub-ua)*3,acc*3);}
+          if(k){const b0=vi+(k-1)*2;idx.push(b0,b0+2,b0+1,b0+1,b0+2,b0+3);}}vi+=prof.length*2;}
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();g.applyMatrix4(M);
+      const m=new THREE.Mesh(g,flowMat);m.userData={dam:D,kind:'spill'};damGrp.add(m);}
+    {const g=new THREE.PlaneGeometry(uB-uA-.5,.9,1,1).rotateX(-Math.PI/2).translate((uA+uB)/2,.01,1.0);const uv=g.attributes.uv;for(let k=0;k<uv.count;k++)uv.setXY(k,uv.getX(k)*(uB-uA)*.8,uv.getY(k)*1.2);g.applyMatrix4(M);const m=new THREE.Mesh(g,damFoamMat);m.userData={dam:D,kind:"foam"};damGrp.add(m);}}}
+function damAnim(dt){if(_hydPrev&&tool!=='hydro'){_hydPrev=null;if(!lsStroke&&typeof lsHL!=='undefined')lsHL.count=0;}flowTex.offset.y-=dt*1.4;foamTex.offset.y-=dt*.25;foamTex.offset.x+=dt*.03;
+  for(const m of damGrp.children){const u=m.userData;if(!u||!u.dam)continue;const lv=u.dam.lvl||0,sp=clamp((lv-.12)/.06,0,1);
+    if(u.kind==='pool'){m.visible=lv>.01;m.position.y=lv+.004;}else if(u.kind==='spill'){m.visible=sp>0;}else if(u.kind==='foam'){m.visible=lv>.01;}}
+  flowMat.opacity=.9;damFoamMat.opacity=.85;}
+// building a dam: the street across, the powerhouse, then the water starts to rise behind it
+let damArm=null;
+function placeDam(t){const P=planDam(t),s=SERV.hydro;if(P.why){toast('Hydroelectric dam: '+P.why);Snd.play('error');return;}
+  const F=damFlood(P,null,-2),seen=new Set();let nb=0,nr=0;for(const q of F.reg){if(q.water)continue;const r=q.ref!=null?G.tiles[q.ref]:q;if(r&&r.b&&!seen.has(r)){seen.add(r);nb++;}if(q.road||q.rail||q.metro||q.cv)nr++;}
+  if((nb||nr)&&!(damArm&&damArm.k===key(t)&&performance.now()-damArm.t<10000)){damArm={k:key(t),t:performance.now()};
+    toast(`The water behind this dam would rise ${Math.round(F.top*25)} m and flood ${F.reg.filter(q=>!q.water).length} tiles of land, with ${nb} building${nb===1?'':'s'} and ${nr} road or track tile${nr===1?'':'s'}. Raise the banks first (Landscaping › Raise), or tap again to build it anyway.`,10000);Snd.play('error');return;}
+  damArm=null;if(!spend(s.cost))return;
+  // the street on top of the dam, joined to the land on both banks (a bridge over the water at the dam's crest)
+  const lst=[...P.app[0].slice().reverse(),...damLine(P),...P.app[1]],T0=tool,R0=JSON.stringify(roadOpt);tool='road';roadOpt.sw='b';roadOpt.bk=false;roadOpt.cv=false;
+  try{commit0(lst);}finally{tool=T0;Object.assign(roadOpt,JSON.parse(R0));}
+  if(!damLine(P).every(q=>q.road)){toast('Hydroelectric dam: the street across the dam could not be built here');return;}
+  const ph=P.ph,lot=[ph.t,T(ph.t.x+1,ph.t.z),T(ph.t.x,ph.t.z+1),T(ph.t.x+1,ph.t.z+1)];lot.forEach(n=>{n.zone=null;if(n.tree){n.tree=false;setTree(n);}});
+  const upV=P.ax==='x'?[0,-P.ds]:[-P.ds,0],up=Math.sign(upV[0]*Math.cos(ph.rot)-upV[1]*Math.sin(ph.rot))||1;
+  const b={kind:'hydro',size:2,name:s.name,rot:ph.rot,floors:1,up,dam:{ax:P.ax,c:P.c,ds:P.ds,a0:P.a0,a1:P.a1,wl:P.wl,lvl:0,top:0,fl:[]}};placeBuilding(ph.t,b);
+  damsSync();for(const q of damLine(b.dam))markDirty(q);G._elD=true;tlDirty=true;for(const o of boats)if(!isWaterAt(o.x,o.z)){o.wait=1;o.v=0;}
+  Snd.play('build');toast(s.name+' built: the water behind it is rising'+(F.top<DAM_L-.01?' (but it will run round the dam over low ground: raise the banks there)':''),6000);updateHUD();}
+// the powerhouse removed: the dam goes with it (the street on top too; the approach roads stay) and the reservoir drains
+function damRemoved(t,b){const D=b.dam,id=key(t);for(const q of damLine(D)){if(q.dam===id)q.dam=null;if(q.road&&q.water){q.road=false;q.xw=false;q.bs=false;q.sg=q.mk=null;q.ix=null;q.el=q.elx=q.elz=0;redrawAround(q);markDirty(q);}}
+  DRAINS=DRAINS.filter(R=>R.id!==id);if((D.fl&&D.fl.length)||(D.lvl||0)>0)DRAINS.push({id,lvl:D.lvl||0,fl:(D.fl||[]).slice(),reg:(D._reg||[]).slice()});G._elD=true;FLOWC=null;}
 // coastal buildings: which side of the lot touches the sea (rotation that turns the quay towards it), or null
 function seaFace(t,sz){if(!t)return null;const sea=(x,z)=>{const n=T(x,z);return n&&n.water&&!n.road&&isSeaXZ(x,z)?1:0;};let best=null,bc=sz>1?1:0;/* a one-tile outlet needs its one side on the sea; bigger ones at least two tiles */
   const sides=[[Math.PI,(i)=>sea(t.x+i,t.z-1)],[0,(i)=>sea(t.x+i,t.z+sz)],[-Math.PI/2,(i)=>sea(t.x-1,t.z+i)],[Math.PI/2,(i)=>sea(t.x+sz,t.z+i)]];
   for(const[r,f]of sides){let c=0;for(let i=0;i<sz;i++)c+=f(i);if(c>bc){bc=c;best=r;}}return best;}
 function showTip(x,y,txt,bad){const e=$('tip');e.textContent=txt;e.style.left=x+'px';e.style.top=y+'px';e.style.display='block';e.classList.toggle('bad',!!bad);}
 function previewAt(t,px,py){
-  if(SERV[tool]){const s=SERV[tool];if(!t){clearGhost();hl.count=0;return;}let ok=canPlace(t,s.size),hyT='';if(ok&&s.hydro){const H=hydroSpan(t,wFace(s,t,s.size)??0);if(H.why){ok=false;hyT=' · '+H.why;}else hyT=' · dam '+H.W*25+' m across the river';}const g=ghostFor(tool);
+  if(tool==='hydro')return hydroPreview(t,px,py);
+  if(SERV[tool]){const s=SERV[tool];if(!t){clearGhost();hl.count=0;return;}let ok=canPlace(t,s.size),hyT='';const g=ghostFor(tool);
     g.position.set(wx(t.x)+(s.size-1)/2,0,wx(t.z)+(s.size-1)/2);g.rotation.y=(s.sea||s.wside)?(wFace(s,t,s.size)??0):autoRot(t,s.size);g.scale.set(1,1,1);
     const l=[];for(let dz=0;dz<s.size;dz++)for(let dx=0;dx<s.size;dx++){const n=T(t.x+dx,t.z+dz);if(n)l.push(n);}showHL(l,ok?0x3ddc84:0xff5252);
     showTip(px,py,`${s.name} · ${s.size}×${s.size}${G.mode==='sandbox'?'':' · '+fmt(s.cost)}${ok?'':(s.sea||s.wside)&&wFace(s,t,s.size)==null?(s.sea?' · needs the sea next to it':' · needs water next to it (river, lake or sea)'):hyT?'':' · blocked'}${hyT}`,!ok);return ok;}
   if(PAINT.has(tool)&&t){showHL([t],toolColor(),true);showTip(px,py,isRoadTool(tool)?'Drag to draw · drag over roads to upgrade':NETCOST[tool]?'Drag to draw a '+toolInfo(tool).name.toLowerCase():tool.startsWith('dem')||tool==='bulldoze'?'Tap or drag to demolish':'Drag to zone an area');}
 }
+/* placing a dam: the line across the river and the powerhouse lot (green), the land the water would cover when the reservoir is full
+   (blue, red where buildings or roads would be lost), and what it means in the tip */
+let _hydPrev=null;
+function hydroPreview(t,px,py){const s=SERV.hydro;clearGhost();if(!t){hl.count=0;lsHL.count=0;return false;}
+  if(!_hydPrev||_hydPrev.k!==key(t)){const P=planDam(t);_hydPrev={k:key(t),P,F:P.why?null:damFlood(P,null,-2)};}
+  const{P,F}=_hydPrev;if(P.why){showHL([t],0xff5252);lsHL.count=0;showTip(px,py,s.name+' · '+P.why,true);return false;}
+  const l=[...damLine(P),...P.app[0],...P.app[1],P.ph.t,T(P.ph.t.x+1,P.ph.t.z),T(P.ph.t.x,P.ph.t.z+1),T(P.ph.t.x+1,P.ph.t.z+1)].filter(Boolean);showHL(l,0x3ddc84);
+  const land=F.reg.filter(q=>!q.water),lost=land.filter(q=>q.b||q.ref!=null||q.road||q.rail||q.metro||q.cv);lsShowTiles(land,lost.length?0xff7043:0x42a5f5);
+  const nb=new Set(lost.filter(q=>q.b||q.ref!=null).map(q=>q.ref!=null?q.ref:key(q))).size,nr=lost.filter(q=>q.road||q.rail||q.metro||q.cv).length;
+  showTip(px,py,`${s.name}${G.mode==='sandbox'?'':' · '+fmt(s.cost)} · dam ${damLine(P).length*25} m across · pool +${Math.round(F.top*25)} m`+(land.length?` · floods ${land.length} tiles of land`:' · the banks hold the water')+(nb||nr?` (${nb} building${nb===1?'':'s'}, ${nr} road tile${nr===1?'':'s'} lost)`:'')+(F.top<DAM_L-.01?' · water runs round the dam: raise the low banks':''),!!(nb||nr));return true;}
 function dragTip(list,px,py){if(!list.length)return;const r=dragSummary(list);showTip(px,py,r.label+(r.cost&&G.mode!=='sandbox'?' · '+fmt(r.cost):''),r.bad);}
 function dragSummary(list){list=list.filter(Boolean);const xs=list.map(t=>t.x),zs=list.map(t=>t.z),w=Math.max(...xs)-Math.min(...xs)+1,h=Math.max(...zs)-Math.min(...zs)+1;
   let cost=0,label='';if(isRoadTool(tool)){const r=roadPlan(list);cost=r.cost;{const L=list.filter(Boolean).length*25;label=`${RT[ROADTOOL[tool]].name}${roadElev?' · '+elLabel():''} · ${L>=1000?(L/1000).toFixed(L>=10000?0:1)+' km':L+' m'} · ${r.add.length} new${r.up.length?' · '+r.up.length+' upgraded':''}`;}}
@@ -8121,18 +8305,17 @@ function commit0(list){
   else {const l=list.filter(t=>(!t.road||t._tun)&&!t.cvo&&!t.rcov&&!t.icv&&!t.water&&!t.b&&t.ref==null&&!t.rail&&!t.metro&&!t.runway&&!(t.zone===(tool==='O'?'C':tool==='L'?'R':tool)&&!!t.zo===(tool==='O'||tool==='L')));if(!l.length||!spend(l.length*5))return;l.forEach(t=>{t.zone=tool==='O'?'C':tool==='L'?'R':tool;t.zo=tool==='O'||tool==='L'?1:0;t.tree=false;drawTile(t);});Snd.play('zone');}
   updateHUD();
 }
-function placeService(t){const s0=SERV[tool];return withHist([t,T(t.x+(s0?s0.size:1)-1,t.z+(s0?s0.size:1)-1)],s0&&s0.name,()=>placeService0(t));}
+function placeService(t){const s0=SERV[tool];if(tool==='hydro'){const P=planDam(t),L=P.why?[t]:[...damLine(P),...P.app[0],...P.app[1],P.ph.t];return withHist(L,s0.name,()=>placeDam(t));}return withHist([t,T(t.x+(s0?s0.size:1)-1,t.z+(s0?s0.size:1)-1)],s0&&s0.name,()=>placeService0(t));}
 function placeService0(t){
   const s=SERV[tool],sz=s.size;const list=[];
   for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sz;dx++){const n=T(t.x+dx,t.z+dz);if(n&&!owned(n)){landHint();return;}if(!n||n.cvo||n.icv||n.road||n.water||n.b||n.ref!=null||n.rail||n.metro||n.runway){toast('Needs clear land');Snd.play('error');return;}list.push(n);}
   // check the coast before paying, so a refused spot costs nothing
   if((s.sea||s.wside)&&wFace(s,t,sz)==null){toast(s.name+(s.sea?' must be built on the coast, right next to the sea':' must be built at the water\'s edge: a river, lake or the sea'));Snd.play('error');return;}
-  let HY=null;if(s.hydro){HY=hydroSpan(t,wFace(s,t,sz));if(HY.why){toast(s.name+': '+HY.why);Snd.play('error');return;}}
   if(!spend(s.cost))return;
-  const b={kind:tool,size:sz,name:s.name,rot:(s.sea||s.wside)?wFace(s,t,sz):autoRot(t,sz),floors:1};if(HY){b.span=HY.W;b.ds=HY.ds;}
+  const b={kind:tool,size:sz,name:s.name,rot:(s.sea||s.wside)?wFace(s,t,sz):autoRot(t,sz),floors:1};
   if(s.cat==='tr'){b.layout=autoLayout(tool);}
   list.forEach(n=>n.zone=null);
-  placeBuilding(t,b);if(HY){syncDams();for(const q of HY.tiles)markDirty(q);for(const o of boats)if(!isWaterAt(o.x,o.z)){o.wait=1;o.v=0;}}Snd.play('build');toast(s.name+' built'+(s.cat==='tr'?' · tap it to design the layout':''));if(tool==='waterintake'&&intakeDirt(t)>.15)setTimeout(()=>toast('Warning: this intake draws water dirtied by a sewage outlet upstream. People it supplies will get ill: move it upstream or move the outlet downstream.',6000),900);updateHUD();
+  placeBuilding(t,b);Snd.play('build');toast(s.name+' built'+(s.cat==='tr'?' · tap it to design the layout':''));if(tool==='waterintake'&&intakeDirt(t)>.15)setTimeout(()=>toast('Warning: this intake draws water dirtied by a sewage outlet upstream. People it supplies will get ill: move it upstream or move the outlet downstream.',6000),900);updateHUD();
 }
 
 /* ---------- demolish + undo ---------- */
@@ -8160,7 +8343,7 @@ function removeRoadItem0(t,k){if(k==='ix'&&t.ix==='ichg'){removeIchg(t);}
   if(k==='sg'||k==='mk')lampsDirty=true;redrawAround(t);for(const[dx,dz]of[[2,0],[-2,0],[0,2],[0,-2]]){const n=T(t.x+dx,t.z+dz);if(n&&n.road)markDirty(n);}dirty=true;netT=0;Snd.play('demolish');updateHUD();}
 function demolish(list,mode,whole){return withHist(list,'demolish',()=>demolish0(list,mode,whole));}
 function demolish0(list,mode,whole){
-  const snap={roads:[],blds:[],trees:[],zones:[],nets:[],cost:0};const seen=new Set();let natHit=0;
+  const snap={roads:[],blds:[],trees:[],zones:[],nets:[],cost:0};const seen=new Set();let natHit=0,damHit=0;
   const L=new Set(list),la=list[0],lb=list[list.length-1],lAx=la&&lb&&la!==lb?(la.x!==lb.x?'x':'z'):null;
   for(let t of list){
     // an interchange whose expressway is not being demolished with it: the expressway keeps its tile. With the crossing street
@@ -8170,6 +8353,7 @@ function demolish0(list,mode,whole){
     // a whole street demolished through a crossing: the other road keeps its junction tile and stays connected
     if(whole&&lAx&&t.road&&isJn(t)&&!t.b){const pA=lAx==='x'?[T(t.x,t.z-1),T(t.x,t.z+1)]:[T(t.x-1,t.z),T(t.x+1,t.z)];if(pA.every(n=>n&&n.road&&!L.has(n))){if(t.ix==='gs'){(snap.ixr=snap.ixr||[]).push([t,t.ix,t.ixv]);t.ix=null;t.ixv=null;redrawAround(t);}continue;}}if(t.rca||rcEnd(t)){if(natEnd(t))natHit++;continue;}
     const isB=t.b||t.ref!=null;
+    if(t.dam!=null&&t.road&&!isB&&mode!=='demB'){damHit++;continue;}/* the street on a dam goes only with the dam */
     if(natEnd(t)&&!isB){if(t.road&&mode!=='demB'&&(t.buslane||t.xw||t.bs||t.toll)){snap.nets.push({t,f:[t.rail,t.metro,t.runway,t.buslane,t.xw,t.xo,t.bs,t.tram,t.tst,t.toll]});t.buslane=false;t.xw=false;t.bs=false;t.toll=false;redrawAround(t);netT=0;snap.cost+=5;}else if(t.road||t.rail||t.cv||t.cvo)natHit++;continue;}
     if(isB&&mode!=='demR'){const r=t.ref!=null?G.tiles[t.ref]:t;if(seen.has(r))continue;seen.add(r);snap.blds.push({t:r,b:JSON.parse(JSON.stringify(r.b))});removeBuilding(r);snap.cost+=50;}
     else if((t.rail||t.metro||t.runway||t.buslane||t.xw||t.xo||t.bs||t.tram||t.toll)&&mode!=='demB'&&!(whole&&t.road&&!t.rail&&!t.metro&&!t.runway)){snap.nets.push({t,f:[t.rail,t.metro,t.runway,t.buslane,t.xw,t.xo,t.bs,t.tram,t.tst,t.toll]});t.rail=t.metro=t.runway=t.buslane=t.tram=t.tst=false;t.xw=false;t.xo=null;t.bs=false;t.toll=false;redrawAround(t);netT=0;snap.cost+=5;}
@@ -8181,7 +8365,7 @@ function demolish0(list,mode,whole){
     else if(mode==='bulldoze'&&t.zone&&!t.b){snap.zones.push({t,z:t.zone,zo:t.zo||0});t.zone=null;t.zo=0;drawTile(t);}
   }
   if(snap.rp&&snap.rp.some(([,v])=>v[RD_ITEMS.indexOf('ix')]))refreshIchg();
-  if(!snap.curves&&!snap.roads.length&&!snap.blds.length&&!snap.trees.length&&!snap.zones.length&&!snap.nets.length&&!snap.ixr){toast(natHit?'The last tile of the national expressway or the intercity railway at the map edge links the city to the rest of the country: it can’t be demolished':mode==='demR'?'No road there':mode==='demB'?'No building there':'Nothing to demolish (natural trees stay; building on the land clears them)');return;}
+  if(!snap.curves&&!snap.roads.length&&!snap.blds.length&&!snap.trees.length&&!snap.zones.length&&!snap.nets.length&&!snap.ixr){toast(damHit?'This street runs along the top of a dam: demolish the dam\'s powerhouse to remove the dam (the reservoir then drains)':natHit?'The last tile of the national expressway or the intercity railway at the map edge links the city to the rest of the country: it can’t be demolished':mode==='demR'?'No road there':mode==='demB'?'No building there':'Nothing to demolish (natural trees stay; building on the land clears them)');return;}
   if(G.mode==='career')G.money-=snap.cost;Snd.play('demolish');
   undoSnap=snap;dirty=true;
   const n=[];if(snap.ixr)n.push(snap.ixr.length+' interchange'+(snap.ixr.length>1?'s':''));if(snap.blds.length)n.push(snap.blds.length+' building'+(snap.blds.length>1?'s':''));if(snap.curves)n.push(snap.curves+' curved road'+(snap.curves>1?'s':''));if(snap.roads.length)n.push(snap.roads.length+' road tile'+(snap.roads.length>1?'s':''));if(snap.nets.length)n.push(snap.nets.length+' track/lane tile'+(snap.nets.length>1?'s':''));if(snap.trees.length)n.push(snap.trees.length+' tree'+(snap.trees.length>1?'s':''));
@@ -10461,14 +10645,14 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
   const nightI=clamp(1-dayF*1.4,0,1)*.78;NIGHT_I=nightI;for(const m of winMats){m.emissiveIntensity=nightI;if(m.emissive&&m._warm!==1){m.emissive.setHex(0xffd49a);m._warm=1;}}updateLights(dt,dayF,.12+dayF*.9);
   for(const r of rotors)if(r.parent&&r.parent.parent)r.rotation.z-=dt*r.userData.sp;
   if(G&&follow&&follow.trail){if(!trains.includes(follow)||!follow.trail.length){follow=null;camChip();}else{const tr=follow.trail,h=tr[tr.length-1],h0=tr[Math.max(0,tr.length-5)];cam.tx+=(h.x-cam.tx)*.3;cam.tz+=(h.z-cam.tz)*.3;if(Math.hypot(h.x-h0.x,h.z-h0.z)>.01)rideCam(Math.atan2(h.x-h0.x,h.z-h0.z));}}
-  spkUpdate(dt);hillStep(Math.min(dt,.1));terraTick(dt);keyCam(dt);cam.yaw+=(cam.yawT-cam.yaw)*(1-Math.exp(-dt*4.5));window.MB_CAM=cam;Snd.update(dt,{dist:cam.dist,cars:G?Math.min(CARS,Math.floor(10+stats.pop/22)):12,day:dayF,wx:G&&typeof weatherNow==='function'?weatherNow():'clear',sea:waterNear(),trop:!!(CAPS[curMap()]&&CAPS[curMap()].clim==='tropical')});
+  spkUpdate(dt);hillStep(Math.min(dt,.1));terraTick(dt);damTick(Math.min(dt,.1));keyCam(dt);cam.yaw+=(cam.yawT-cam.yaw)*(1-Math.exp(-dt*4.5));window.MB_CAM=cam;Snd.update(dt,{dist:cam.dist,cars:G?Math.min(CARS,Math.floor(10+stats.pop/22)):12,day:dayF,wx:G&&typeof weatherNow==='function'?weatherNow():'clear',sea:waterNear(),trop:!!(CAPS[curMap()]&&CAPS[curMap()].clim==='tropical')});
   if(treeDirty)rebuildTrees();flushChunks(G?2:8);applyCam();renderFrame(1-dayFnow);
 }
 // (no hidden backdrop city: the menu draws its own 2D skyline, and the world is built when a game starts)
 G=null;
 showMenu();$('menu').classList.remove('booting');fitMenu();renderCats&&0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G)save();});addEventListener('pagehide',()=>{if(G)save();});
-window.MB={serv:()=>SERV,hyd:()=>({hydroSpan,waterFace,canPlace,syncDams}),medOpen:()=>MEDOPEN,deco:()=>({TPL,sgnM,lampPole,furnM,roadWorks,RB_R,RB_W,ringPart,roadGeo,roadMask,isJn}),rnd:()=>renderer,mats:()=>({road:roadBatchMat,walk:walkMat,paint:paintRoadMat}),lightAudit:()=>{const m=new THREE.Matrix4(),v=new THREE.Vector3(),sc=new THREE.Vector3(),q=new THREE.Quaternion(),out={on:0,stale:0,ex:[],vis:beams.visible,lvl:+lightsLvl.toFixed(2),clock:+clock.toFixed(3),shown:cars.filter(c=>c.shown!==false&&c.a).length};const shown=cars.filter(c=>c.shown!==false&&c.a).concat(zlMov.filter(m=>m.pc).map(m=>m.pc));/* (and the cars driving in and out of car parks) */
+window.MB={damProf:()=>{const t0=performance.now();damT=0;damTick(.1);const t1=performance.now();resvKey='';resvDraw('force');const t2=performance.now();buildShore();const t3=performance.now();return[t1-t0,t2-t1,t3-t2];},hillsNow:()=>{HU=null;buildHills();},serv:()=>SERV,hyd:()=>({planDam,damFlood,DAMS:()=>DAMS,DRAINS:()=>DRAINS,tileH}),medOpen:()=>MEDOPEN,deco:()=>({TPL,sgnM,lampPole,furnM,roadWorks,RB_R,RB_W,ringPart,roadGeo,roadMask,isJn}),rnd:()=>renderer,mats:()=>({road:roadBatchMat,walk:walkMat,paint:paintRoadMat}),lightAudit:()=>{const m=new THREE.Matrix4(),v=new THREE.Vector3(),sc=new THREE.Vector3(),q=new THREE.Quaternion(),out={on:0,stale:0,ex:[],vis:beams.visible,lvl:+lightsLvl.toFixed(2),clock:+clock.toFixed(3),shown:cars.filter(c=>c.shown!==false&&c.a).length};const shown=cars.filter(c=>c.shown!==false&&c.a).concat(zlMov.filter(m=>m.pc).map(m=>m.pc));/* (and the cars driving in and out of car parks) */
   for(let k=0;k<LCAP;k++){beams.getMatrixAt(k,m);m.decompose(v,q,sc);if(sc.x<1e-6)continue;out.on++;const near=shown.some(c=>Math.hypot(c.pos.x-v.x,c.pos.z-v.z)<.6)||tbuses.some(o=>Math.hypot(o.px-v.x,o.pz-v.z)<.6);if(!near){out.stale++;if(out.ex.length<5)out.ex.push([k,+v.x.toFixed(2),+v.z.toFixed(2)]);}}return out;},animals:()=>({flocks,cats,farms}),undo:()=>histUndo(),histN:()=>HIST.length,tEnc:(x,z)=>JSON.stringify(tEnc(T(x,z))),curve:(k,ax,az,bx,bz,cx,cz)=>{tool=k;const A=T(ax,az),B=T(bx,bz),pl=planCurve(A,B,cx,cz);const r=pl.ok&&buildCurve(pl,A,B);tool='view';return{ok:!!r,why:pl.why};},curves:()=>Object.keys(G.curves||{}).length,rw:()=>roadWorks.map(r=>r.g?[r.g.position.x,r.g.position.z]:null),VT:VTYPES,pedList:()=>peds,setFollow:o=>{follow=o;},putZ:(x,z,zone,lv,zo,seed,sx=1,sz=1)=>{const f=lotFront(x,z,sx,sz);if(!f)return false;const t=T(x,z);const b=newZoned(zone,lv,zo,sx,sz,f.r);if(seed!=null){b.seed=seed;b.d=autoDesign(b);b.floors=b.d.fl;}for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sx;dx++){const n=T(x+dx,z+dz);n.zone=null;if(n!==t){n.ref=key(t);}}placeBuilding(t,b,true);delete t.b.uc;return true;},pick:(px,py)=>{const rc=new THREE.Raycaster();rc.setFromCamera(new THREE.Vector2(px/innerWidth*2-1,-(py/innerHeight)*2+1),camera);const h=rc.intersectObjects(scene.children,true).filter(o=>o.object.visible&&o.object.isMesh)[0];if(!h)return null;const f=h.face,c=h.object.geometry.attributes.color;let col=null;if(c&&f){col=[c.getX(f.a),c.getY(f.a),c.getZ(f.a)].map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('');}return {x:+h.point.x.toFixed(3),y:+h.point.y.toFixed(3),z:+h.point.z.toFixed(3),col,n:f?[+f.normal.x.toFixed(2),+f.normal.y.toFixed(2),+f.normal.z.toFixed(2)]:null};},hillCheck:()=>{flushChunks(0);if(hillBox)hillPatch();const a=HH.slice(),d=HD.slice();hillDirty=true;buildHills();let m=0,md=0;for(let k=0;k<a.length;k++)m=Math.max(m,Math.abs(a[k]-HH[k]));for(let k=0;k<d.length;k++)md=Math.max(md,Math.abs(d[k]-HD[k]));let mx=0;for(const v of HH)mx=Math.max(mx,v);return [m,md,mx];},rinfo:()=>({prog:renderer.info.programs.length,calls:renderer.info.render.calls,tri:renderer.info.render.triangles,geo:renderer.info.memory.geometries,tex:renderer.info.memory.textures}),navReset:c=>navReset(c),conP:(J,X,Y,o)=>conPath(J,X,Y,o),rtOf:t=>rtOf(t),RB:()=>[RB_R,RB_W],cam3:()=>camera,mcarDbg:k=>{const P=mcarP(k,()=>null);return P.det.map(([g,c])=>c.toString(16)+":"+g.attributes.position.count).join(" ");},xg:(x,z)=>{xgK="";xGhost([T(x,z)]);let n=0,gs=0;if(xgG)xgG.traverse(o=>{if(o.isMesh){n++;if(o.material.map&&o.material.map.isCanvasTexture)gs++;}});return n+" "+gs;},gsU:()=>{try{gsDirty=true;gsUpdate();return gsGrp.children.length+" "+G.tiles.filter(t=>t.gs).length;}catch(e){return e.stack}},sgOpt:k=>{sgOpt=k;},gsPut:(x,z,k)=>{const o=sgOpt;sgOpt=k;sgApply(T(x,z));sgOpt=o;},gsOK:(x,z,k)=>gsInfo(T(x,z),k),dbgPath:(a,prev,b,p,off,car)=>{_pcar=car||null;const r=pathAt(a,prev,b,p,off);const h=_ppH;_pcar=null;_ppH=null;return [r.x,r.z,h,ihH(a,prev)];},matTest:on=>{bSurfU.on.value=on?1:0;if(!MB._rm)MB._rm=[roofMat.map,roofMat.normalMap];roofMat.map=on?MB._rm[0]:roofTex;roofMat.normalMap=on?MB._rm[1]:null;roofMat.needsUpdate=true;},dis:()=>Disaster,snd:()=>Snd,scene:()=>scene,ropt:o=>Object.assign(roadOpt,o),rg:t=>roadGeo(t),zl:()=>({st:zlStat,lots:zLots.size,mov:zlMov.map(m=>[m.dep?'out':'in',m.v.id,+m.s.toFixed(1),m.path.length,m.L.key,!!m.entered,m.x,m.z]),parked:zpkM.map(Z=>Z?Z.I.count:0),pend:[...zLots.values()].filter(L=>L.pc).length,withRoad:[...zLots.values()].filter(L=>L.ft).length}),zlGo:(x,z,dep)=>{const L=zLots.get(z*N+x);if(!L)return 'nolot';if(dep&&!L.occ.some(o=>o&&!o.res&&!o.mv)){L.occ[0]=zNewCar(L,0,.3);zpkDirty=true;}const i=dep?L.occ.findIndex(o=>o&&!o.res&&!o.mv):L.occ.findIndex(o=>!o);if(i<0)return 'none';return dep?zDepart(L,i,window.MBCARS||CARS):zCall(L,i,window.MBCARS||CARS);},zlL:(x,z)=>zLots.get(z*N+x),zlB:()=>{try{zLotsBuild();return zLots.size;}catch(e){return String(e.stack).slice(0,300);}},obj:(x,z)=>objs[key(T(x,z))],rebuildCons:(x,z)=>{const t=T(x,z),b=t.b;removeBuilding(t);placeBuilding(t,b,false);return objs[key(t)];},flow:()=>flowData(),setOv:i=>{ovI=i;updateOverlay();},setTool:k=>{tool=k;},rguide:(x0,z0,x1,z1,hover)=>{tool='road';const l=hover?[T(x0,z0)]:dragTiles(T(x0,z0),T(x1,z1));showHL(l,0x3ddc84,!!hover);return l.length;},covAt:(x,z)=>cov&&cov[z*N+x],carStep:(n,dt,cb)=>{for(let i=0;i<n;i++){updateCars(dt);if(cb)cb(i);}},rwClear:()=>{for(const w of roadWorks)w.t=Math.max(w.t,w.life);},pth:(a,pr,b,p,o)=>{pathAt(a,pr,b,p,o);return _ppH;},pthP:(a,pr,b,p,o)=>{const r=pathAt(a,pr,b,p,o);return r?[r.x,r.z,_ppH,r.tx,r.tz]:null;},cars:()=>cars,ixp:(a,pr,b,p,o)=>{ichgPath(a,pr,b,p,o);return _ppH;},ems:()=>Disaster.ems,consDone:()=>{for(const k in objs){const o=objs[k];if(o&&o.site)try{consStep(o,1e4);}catch(e){}}},furn:()=>({F:furnM,wx,up:furnUpdate,hi:hiGfx,rg:roadGeo,rm:roadMask}),get stats(){return stats},bTris:(z,lv,sx,sz,lux)=>{const b=sx?newZoned(z,lv,lux?1:0,sx,sz,0):Object.assign({zone:z,level:lv,rot:0,seed:5},defaultBuilding(z,lv));const P=buildingParts(b);let n=0;for(const k in P)for(const e of P[k]||[]){const g=e[0]||e;if(g&&g.attributes)n+=(g.index?g.index.count:g.attributes.position.count)/3;}return Math.round(n);},sceneTris:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.geometry&&m.geometry.attributes.position)v+=(m.geometry.index?m.geometry.index.count:m.geometry.attributes.position.count)/3*(m.isInstancedMesh?m.count:1);});return Math.round(v);},pedAudit:()=>{const out=[];for(const o of peds){if(!o.shown||!o.a||!o.pos||o.kind==='bike'||o.kind==='scoot'||o.xg||o.door)continue;const t=T(Math.floor(o.pos.x+N/2),Math.floor(o.pos.z+N/2));if(!t||!t.road||t.xw||t.xo)continue;const g=roadGeo(t),lx=Math.abs(o.pos.x-wx(t.x)),lz=Math.abs(o.pos.z-wx(t.z)),m=roadMask(t);
   const sx=o.pos.x-wx(t.x),sz=o.pos.z-wx(t.z),C=g.C-.01,inC=(m===5?lx<C:m===10?lz<C:(lx<C&&lz<C)||(lx<C&&((m&1&&sz<-C)||(m&4&&sz>C)))||(lz<C&&((m&8&&sx<-C)||(m&2&&sx>C))));if(inC)out.push([o.kind,t.x,t.z,t.ix||'',roadNeighbors(t).length,+lx.toFixed(3),+lz.toFixed(3),o.offC==null?'noOff':'off',o.prev&&[o.prev.x,o.prev.z],o.a&&[o.a.x,o.a.z],o.b&&[o.b.x,o.b.z],+o.p.toFixed(2),o.xc?1:0,o.dst?1:0]);}return out;},get sp(){return SpCtl},zoneVerts:()=>{let v=0;scene.traverse(m=>{if(m.isMesh&&m.material===zoneOvMat&&m.visible)v+=m.geometry.attributes.position.count;});return v;},undo:()=>undoDemolish(),idle:()=>{setTool('view','view');bmenu.classList.remove('open');clearPreview();},finishAll:()=>{for(const t of G.tiles)if(t.b&&t.ref==null){delete t.b.uc;rebuild(t);}},cam:()=>cam,focus:(x,z,d)=>{const t=T(x,z);focusOn(t);if(d)cam.dist=d;},get peds(){return peds},tickN:n=>{for(let i=0;i<n;i++)tick();return stats.pop;},forest:()=>JSON.stringify([FOREST.length,Object.fromEntries(Object.entries(forestK).map(([k,m])=>[k,m.count])),OUTC.size]),saveNow:()=>{save();return (localStorage.getItem("metrob")||"").length;},outw:()=>OUTW,ghost:(k,pts,ix)=>{setTool('build',k);if(ix)ixOpt=ix;const l=pts.map(([x,z])=>T(x,z));if(SERV[k])return previewAt(l[0],-999,-999);showHL(l,toolColor());return true;},wy:(c,x,z)=>wheelY(c,x,z),sy:(x,z)=>{const t=T(Math.floor(x+N/2),Math.floor(z+N/2));return t&&t.road?[surfY(t,x,z),!!t._ramp]:null;},GHOLE,lsig:(t,ew)=>lightState(t,ew),covAt:t=>cov[key(t)],spk:()=>{spkUpdate(1);return spkI.count},hills:()=>[!!hillMesh,hillMesh&&hillMesh.visible,HH?HH.reduce((a,b)=>Math.max(a,b),0):-1,hillAt(-60,-60)],cc:()=>computeCoverage(),get tprio(){return tPrio},season:(m,d)=>{seasonMode=m;G.day=d;_seaK='';applySeason();return weatherAt(d);},setLv:(x,z,lv)=>{let t=T(x,z);if(t.ref!=null)t=G.tiles[t.ref];if(!t.b)return 0;t.b.lv=lv;delete t.b.uc;if(FLEET[t.b.kind])t.b.fleet=Math.max(1,t.b.fleet||0);const o=objs[key(t)];if(o){if(o.site)consEnd(o);o.grow=1;}rebuild(t);return 1;},dragPrev:(k,x0,z0,x1,z1)=>{tool=k;showHL(dragTiles(T(x0,z0),T(x1,z1)),toolColor(),true);},xprev:(k,x,z,o)=>{tool=k;if(o){if(k==='roadsign')sgOpt=o;else mkOpt=o;}showHL([T(x,z)],toolColor());return xgG?xgG.children.length:-1;},curveH:(c,s)=>curveH(c,s),curveAt:(c,s)=>curveAt(c,s),setElev:v=>setRoadElev(v),get roadElev(){return roadElev},elevProfile:()=>{elevProfile();flushChunks(999);gsHoles();},setClock:(m,v)=>{clockMode=m;if(v!=null)clock=v;},get G(){return G},T,placeService:(k,x,z)=>{tool=k;placeService(T(x,z));tool='view';},zone:(k,x0,z0,x1,z1)=>{tool=k;const l=[];for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)l.push(T(x,z));commit(l);tool='view';}};
 const menuEl=$('menu');requestAnimationFrame(loop);
