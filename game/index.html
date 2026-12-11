@@ -5033,7 +5033,7 @@ function flowArrows(now){const on=!!G&&(OVL[ovI]==='water'||tool==='sewage'||too
   faMesh.count=n;faMesh.instanceMatrix.needsUpdate=true;faMesh.instanceColor.needsUpdate=true;}
 function computeCoverage0(){
   cov=new Array(N*N).fill(COV0);
-  const grids=[];for(const t of roots()){const b=t.b;if(!b.kind||b.uc||!fleetOK(b))continue;const s=SERV[b.kind];if(s.grid){grids.push(t);continue;}
+  const grids=[];for(const t of roots()){const b=t.b;if(!b.kind||b.uc||!fleetOK(b)||floodOut(b))continue;/* (a flooded station or plant does not work) */const s=SERV[b.kind];if(s.grid){grids.push(t);continue;}
     if(s.cat==='tr'){b.conn=termConnected(t);if(!terminalStats(b).ok||!b.conn)continue;}
     if(b.kind==='waterintake')b._dirt=intakeDirt(t);
     const um=uMod(b),cx=t.x+(LX(b)-1)/2, cz=t.z+(LZ(b)-1)/2, lv=s.cat==='tr'?1:Math.min(3,b.lv||1), r=s.r*LV_R[lv-1]*(.75+.25*(b.fund??100)/100)*um.r*(b.kind==='hydro'&&b.dam?clamp((b.dam.lvl||0)/DAM_L,0,1):1);/* a dam makes power from the height of water it holds back: none until the pool rises */
@@ -5061,7 +5061,7 @@ function computeCoverage0(){
   dirty=false;
 }
 const hasRoad=t=>{for(const[dx,dz]of[[0,-1],[1,0],[0,1],[-1,0]]){const n=T(t.x+dx,t.z+dz);if(accessRoad(n))return true;}return false;};
-function cap(b){if(!b.zone)return 0;const area=(b.des&&b.d?desDims(b).wm*b.d.dm/(TM*TM)*(1+.15*(b.d.pod||0)):b.fp*b.fp)*(b.d&&b.d.court?2:1);return Math.round(b.floors*area*(b.zone==='R'?9:b.zone==='C'?(b.off?10:7):12)*(b.lux?.45:1));}
+function cap(b){if(!b.zone||floodOut(b))return 0;const area=(b.des&&b.d?desDims(b).wm*b.d.dm/(TM*TM)*(1+.15*(b.d.pod||0)):b.fp*b.fp)*(b.d&&b.d.court?2:1);return Math.round(b.floors*area*(b.zone==='R'?9:b.zone==='C'?(b.off?10:7):12)*(b.lux?.45:1));}
 let PRISON_ON=false;
 function happiness(t){
   const v=cov[key(t)];let h=45;
@@ -5088,6 +5088,7 @@ function tick(){if(G&&G.mode==='career'&&!G.landTip&&stats.pop>=300&&ownedCount(
   const rs=roots();
   for(const t of rs){const b=t.b;
     if(b.uc){b.riders=0;continue;}
+    if(b.zone&&floodOut(b)){b.riders=0;b.hap=0;continue;}/* flooded or being cleaned up: nobody lives or works there */
     if(b.zone){if(b.zone!=='I')b.ml=Math.min(100,(b.ml||0)+1.3);b.gb=Math.min(100,(b.gb||0)+(b.zone==='I'?2.4:b.zone==='C'?1.9:1.5)*(1+.25*((b.level||1)-1))*(pol('recycle',t)&&b.zone!=='I'?.7:1));b.hap=happiness(t);const c=cap(b);if(b.lux)lp+=c;if(b.zone==='R')pop+=c;else if(b.zone==='C')cj+=c;else ij+=c;hs+=b.hap*c;hn+=c;}
     else{const s=SERV[b.kind];up+=svcUpkeep(b);if(s.cat==='tr'){const ts=terminalStats(b);b.ts=ts;shopInc+=ts.ok?ts.shops*6:0;}}
   }
@@ -5126,7 +5127,7 @@ function tick(){if(G&&G.mode==='career'&&!G.landTip&&stats.pop>=300&&ownedCount(
   {const lm=rs.filter(t=>t.b&&t.b.kind&&SERV[t.b.kind]&&SERV[t.b.kind].special&&!t.b.uc).length,pk=rs.filter(t=>t.b&&PARKS[t.b.kind]&&!t.b.uc).length;
     stats.dL=clamp(stats.dR*.35+((stats.hap||0)-58)*1.6+Math.min(24,lm*5+pk*1.5)+(pop>=500?10:-30)-taxF,-100,100);stats.lp=lp;}
   // growth
-  const cand=G.tiles.filter(t=>t.zone&&!t.b&&t.ref==null&&(!t.road||t._tun)&&!t.rail&&!t.metro&&!t.runway);
+  const cand=G.tiles.filter(t=>t.zone&&!t.b&&t.ref==null&&t.fld==null&&(!t.road||t._tun)&&!t.rail&&!t.metro&&!t.runway);
   // houses, shops and factories grow on their own; without power and water they still come, only slower (and unhappy until served)
   for(let i=0,n=Math.max(4,Math.ceil(cand.length/25));i<n&&cand.length;i++){
     const t=cand.splice(Math.floor(Math.random()*cand.length),1)[0];
@@ -7886,7 +7887,7 @@ function ghostFor(k){if(ghostKey===k&&ghost)return ghost;clearGhost();const s=SE
   g.renderOrder=4;scene.add(g);ghost=g;ghostKey=k;return g;}
 function clearGhost(){if(typeof xGhost==='function')xGhost([]);if(ghost){scene.remove(ghost);ghost.traverse(m=>{if(m.isMesh){(Array.isArray(m.material)?m.material:[m.material]).forEach(x=>x.dispose());}});}ghost=null;ghostKey='';}
 function clearPreview(){clearGhost();if(typeof roadGhost==='function')roadGhost(null);pend=null;pStart=null;if(typeof curveReset==='function')curveReset();hl.count=0;$('tip').style.display='none';}
-function canPlace(t,sz){for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sz;dx++){const n=t&&T(t.x+dx,t.z+dz);if(!n||!owned(n)||n.cvo||n.rcov||n.rca||n.icv||(n.road&&!n._tun)||n.water||n.b||n.ref!=null||n.rail||n.metro||n.runway)return false;}if(SERV[tool]&&(SERV[tool].sea||SERV[tool].wside)&&wFace(SERV[tool],t,sz)==null)return false;return true;}
+function canPlace(t,sz){for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sz;dx++){const n=t&&T(t.x+dx,t.z+dz);if(!n||!owned(n)||n.cvo||n.rcov||n.rca||n.icv||(n.road&&!n._tun)||n.water||n.fld!=null||n.b||n.ref!=null||n.rail||n.metro||n.runway)return false;}if(SERV[tool]&&(SERV[tool].sea||SERV[tool].wside)&&wFace(SERV[tool],t,sz)==null)return false;return true;}
 // water's-edge buildings (sewage outlet, water intake): any body of water (river, lake or sea) along one side of the lot
 function waterFace(t,sz){if(!t)return null;const w=(x,z)=>{const n=T(x,z);return n&&n.water&&!n.road?1:0;};let best=null,bc=sz>1?1:0;
   const sides=[[Math.PI,(i)=>w(t.x+i,t.z-1)],[0,(i)=>w(t.x+i,t.z+sz)],[-Math.PI/2,(i)=>w(t.x-1,t.z+i)],[Math.PI/2,(i)=>w(t.x+sz,t.z+i)]];
@@ -7912,7 +7913,7 @@ function damLine(d){const o=[];for(let u=d.a0;u<=d.a1;u++){const q=dAt(d,u,0);if
 // the ground's height on a tile (average of its corners) - what decides whether water can stand there
 const tileH=t=>{if(!HH)return 0;const W=N+1,k=t.z*W+t.x;return(HH[k]+HH[k+1]+HH[k+W]+HH[k+W+1])/4;};
 let DAMS=[];/* powerhouse tiles of the dams */
-const damsSync=()=>{DAMS=G?G.tiles.filter(t=>t.b&&t.ref==null&&t.b.kind==='hydro'&&t.b.dam):[];for(const t of G?G.tiles:[])if(t.dam!=null&&!DAMS.some(h=>h.b.dam&&key(h)===t.dam))t.dam=null;for(const h of DAMS){const D=h.b.dam;if(!D.toJSON)Object.defineProperty(D,'toJSON',{enumerable:false,value(){return{ax:this.ax,c:this.c,ds:this.ds,a0:this.a0,a1:this.a1,wl:this.wl,lvl:this.lvl||0,top:this.top||0,fl:this.fl||[],rv:this.rv||0};}});/* only the dam's own record is saved (not the working sets) */for(const q of damLine(h.b.dam))q.dam=key(h);for(const k of h.b.dam.fl||[]){const q=G.tiles[k];if(!q)continue;if(q.water)q.resv=key(h);else if(q.road||q.rail||q.metro||q.tram||q.runway||q.cv||q.cvo)q.fld=key(h);/* a flooded road stays closed after loading */}}damGDirty=true;G._elD=true;floodBarDirty=true;roadTopo++;};
+const damsSync=()=>{DAMS=G?G.tiles.filter(t=>t.b&&t.ref==null&&t.b.kind==='hydro'&&t.b.dam):[];for(const t of G?G.tiles:[])if(t.dam!=null&&!DAMS.some(h=>h.b.dam&&key(h)===t.dam))t.dam=null;for(const h of DAMS){const D=h.b.dam;if(!D.toJSON)Object.defineProperty(D,'toJSON',{enumerable:false,value(){return{ax:this.ax,c:this.c,ds:this.ds,a0:this.a0,a1:this.a1,wl:this.wl,lvl:this.lvl||0,top:this.top||0,fl:this.fl||[],rv:this.rv||0};}});/* only the dam's own record is saved (not the working sets) */for(const q of damLine(h.b.dam))q.dam=key(h);for(const k of h.b.dam.fl||[]){const q=G.tiles[k];if(!q)continue;if(q.water)q.resv=key(h);else if(q.road||q.rail||q.metro||q.tram||q.runway||q.cv||q.cvo||q.b||q.ref!=null||q.zone)q.fld=key(h);/* a flooded road stays closed after loading */}}damGDirty=true;G._elD=true;floodBarDirty=true;roadTopo++;};
 // where a dam would go for a click on the river at tile t: the line across, its access road on both banks, the powerhouse lot
 function planDam(t){if(!t||!t.water)return{why:'tap a river: the dam is built straight across it'};if(t.road||t.dam!=null||t.b)return{why:'something is already built on the water there'};
   const F=flowData();if(!F||!(F.dist[key(t)]>0)||t.dug)return{why:'needs a flowing river (not the sea, a lake or a canal)'};
@@ -7975,19 +7976,20 @@ function damFlood(d,lvl,id){const line=new Set(damLine(d).map(key));for(const[u,
 // water reaching a piece of land: what stood there is lost (as in a real flooded valley)
 const isWet=q=>q.water||q.fld!=null;
 function floodTile(t,id,rep,lv){if(t.cul&&t.road&&lv!=null&&lv<.006)return;/* the water runs through the culvert under the road: the road stays open */
-  let hit=false;const net=t.road||t.rail||t.metro||t.tram||t.runway||t.cv||t.cvo;
-  /* a road or track under the water is not destroyed: it lies under the water, closed, and comes back into use when the water
-     goes down. Barriers and traffic marshals stand where it runs into the water (floodBarriers) */
-  if(net){t.fld=id;rep.cl=(rep.cl||0)+1;rep.net=true;hit=true;}else{t.water=true;t.resv=id;}
-  /* what stood there is cleared in batches (every 2 s while the water spreads): redrawing the map piece by piece for every tile the
-     front reached made the game slow down while a flood spread */
-  if(hit||t.b||t.ref!=null||t.tree||t.zone)FLQ.add(t);}
+  const net=t.road||t.rail||t.metro||t.tram||t.runway||t.cv||t.cvo,r=t.ref!=null?G.tiles[t.ref]:t.b?t:null;
+  /* nothing is destroyed: a road or track lies under the water, closed (barriers and traffic marshals where it runs into the
+     water); a building stands in the water, flooded and empty (its people and workers leave) until the water goes down; a zone
+     stays zoned (nothing new is built on it while it is under water); trees stand in the water */
+  if(net||r||t.zone){t.fld=id;if(net){rep.cl=(rep.cl||0)+1;rep.net=true;FLQ.add(t);}}else{t.water=true;t.resv=id;}
+  if(r&&r.b&&r.b.fl==null){r.b.fl=id;r.b.flc=0;rep.b++;rep.hit=true;dirty=true;}}
 const FLQ=new Set();
-function floodFlush(rep){if(!FLQ.size)return;for(const t of FLQ){if(!t.water&&t.fld==null)continue;let hit=t.fld!=null;
-    if(t.b||t.ref!=null){const r=t.ref!=null?G.tiles[t.ref]:t;if(r&&r.b){rep.b++;removeBuilding(r);hit=true;}}
-    if(t.tree){t.tree=false;t.ptree=false;rep.tree=true;}if(t.zone){t.zone=null;t.zo=0;hit=true;}
-    if(hit){redrawAround(t);rep.hit=true;}}FLQ.clear();}
-function unfloodTile(t){if(t.fld!=null){t.fld=null;redrawAround(t);markDirty(t);roadsT=0;netT=0;floodBarDirty=true;}else{t.water=false;t.resv=null;}}
+// buildings flooded and evacuated, or being cleaned up for a week after the water went down
+const floodOut=b=>!!b&&(b.fl!=null||(b.flc>0&&G&&G.day<b.flc));
+function floodFlush(rep){if(!FLQ.size)return;for(const t of FLQ){if(t.fld==null)continue;redrawAround(t);rep.hit=true;}FLQ.clear();}
+function unfloodTile(t){if(t.fld!=null){const id=t.fld;t.fld=null;const net=t.road||t.rail||t.metro||t.tram||t.runway||t.cv||t.cvo;if(net){redrawAround(t);markDirty(t);roadsT=0;netT=0;floodBarDirty=true;}
+    const r=t.ref!=null?G.tiles[t.ref]:t.b?t:null;if(r&&r.b&&r.b.fl!=null){let wet=false;for(let dz=0;dz<LZ(r.b);dz++)for(let dx=0;dx<LX(r.b);dx++){const n=T(r.x+dx,r.z+dz);if(n&&n.fld!=null)wet=true;}
+      if(!wet){r.b.fl=null;r.b.flc=(G.day||0)+7;dirty=true;}}/* the water has gone: a week of cleaning up, then the people come back */}
+  else{t.water=false;t.resv=null;}}
 let damT=0,damGDirty=true,DRAINS=[];
 let damG0=null,damCovL=0,damShoreN=0,damSideT=0,damSide=0,damTreeP=0,damTreeT=0,damClT=0,floodBarDirty=true;
 /* Kept light so the game never slows down (rule 20): the water level moves every frame (cheap); which tiles it covers is worked
@@ -8058,7 +8060,7 @@ function damTick(dt){if(!G)return;if(damG0!==G){damG0=G;DRAINS=[];culvDirty=true
   const spreading=DAMS.some(h=>h.b.dam._front);
   // the road network, traffic lights, lamps and barriers are refreshed at most every 2 s while the water spreads (and once at the end)
   if(rep.net||FLQ.size)damNetP=1;damNetT+=.5;if(damNetP&&(damNetT>=2||!spreading)){damNetP=0;damNetT=0;floodFlush(rep);roadsT=0;netT=0;tlDirty=true;lampsDirty=true;floodBarDirty=true;}
-  if(rep.b)toast('Flooding behind the dam: '+rep.b+' building'+(rep.b>1?'s':'')+' lost under the water',5000);if(rep.cl&&!damClT){damClT=30;toast('Flooding behind the dam: roads and tracks under the water are closed (barriers and marshals stop the traffic); they open again when the water goes down',7000);}
+  if(rep.b)toast('Flooding behind the dam: '+rep.b+' building'+(rep.b>1?'s':'')+' flooded and evacuated; the people come back after the water goes down',6000);if(rep.cl&&!damClT){damClT=30;toast('Flooding behind the dam: roads and tracks under the water are closed (barriers and marshals stop the traffic); they open again when the water goes down',7000);}
   {let sl=0;for(const h of DAMS)sl+=h.b.dam.lvl||0;if(Math.abs(sl-damCovL)>.02){damCovL=sl;dirty=true;}}
   // trees under the water go once the water has stopped spreading (or every 12 s while it spreads): the map's trees are redrawn in one go
   if(rep.tree)damTreeP=1;damTreeT+=.5;if(damTreeP&&(!spreading||damTreeT>=12)){damTreeP=0;damTreeT=0;treeDirty=true;}
@@ -8716,6 +8718,9 @@ function renderSheet(){
   if(b.uc){const o=objs[key(t)],pc=Math.round(100*((o&&o.grow)||0));sheet.classList.remove('designer');
     sheet.innerHTML=`<button class="close" id="eClose">Close</button><h2>${b.name||SERV[b.kind]?.name||zTitle(b)}</h2><div class="kv"><div><b style="color:var(--warn,#f2c14e)">${pc}%</b><small>under construction</small></div></div><small style="color:var(--mute)">It opens when the works are finished. Settings, rotation and services are locked until then.</small><p><button id="eDel" class="danger" style="width:100%">Cancel and demolish</button></p>`;
     $('eClose').onclick=()=>{sheet.classList.remove('open');selT=null;};$('eDel').onclick=()=>{demolish([t],'demB');sheet.classList.remove('open');};clearTimeout(renderSheet._t);renderSheet._t=setTimeout(()=>{if(selT===t&&sheet.classList.contains('open'))renderSheet();},1000);return;}
+  if(floodOut(b)){const fl=b.fl!=null,days=fl?0:Math.max(1,Math.ceil(b.flc-G.day));sheet.classList.remove('designer');
+    sheet.innerHTML=`<button class="close" id="eClose">Close</button><h2>${b.name||SERV[b.kind]?.name||zTitle(b)}</h2><div class="kv"><div><b style="color:var(--warn,#f2c14e)">${fl?'Flooded':'Cleaning up'}</b><small>${fl?'empty: everyone has left':'back in '+days+' day'+(days>1?'s':'')}</small></div></div><small style="color:var(--mute)">${fl?'The water stands round the building. Its people and workers have gone; they come back about a week after the water goes down. Raise the banks or dig a way out for the water to drain it.':'The water has gone down: the building is being cleaned up and dried out before its people come back.'}</small><p><button id="eDel" class="danger" style="width:100%">Demolish</button></p>`;
+    $('eClose').onclick=()=>{sheet.classList.remove('open');selT=null;};$('eDel').onclick=()=>{demolish([t],'demB');sheet.classList.remove('open');};return;}
   if(dirty||!cov)computeCoverage();
   const v=cov[key(t)];const isZ=!!b.zone;const s=SERV[b.kind];
   const covList=['power','water','sewer','net','police','fire','health','death','garb','post','edu','park','transit'].map(k=>`<span style="color:${v[k]?'var(--good)':'var(--bad)'}">${k==='death'?'deathcare':k==='garb'?'garbage':k==='sewer'?'sewage':k}</span>`).join(' · ');
@@ -10850,7 +10855,7 @@ if(fpsOn){if(!fpsEl)setFps(true);fpsN++;if(now-fpsT0>=1000){fpsEl.textContent=Ma
     acc+=dt*speed;if(acc>=1){acc=0;tick();}
     hudT-=dt;if(hudT<=0){hudT=1;updateHUD();}
     {const sdt=dt*(speed?1:0)*Math.max(speed,1);updateCars(dt*Math.max(speed,.0001)*(speed?1:0));updateTrains(Math.min(sdt,.2));updateCable(Math.min(sdt,.2));updatePlanes(Math.min(sdt,.2));updateShips(Math.min(sdt,.2));Disaster.update(Math.min(sdt,.2),dt);}updatePeople(speed?dt*Math.min(speed,2):0,dt);updateAnimals(speed?dt*Math.min(speed,2):0,dt);perfTune(dt);
-    {const cdt=dt*(speed?Math.max(speed,1):0);for(const k in objs){const o=objs[k];if(o.b&&o.grow<1){consStep(o,cdt);if(o.grow>=1){const t=G.tiles[k];if(t.b){delete t.b.uc;dirty=true;doorT=0;if(selT===t)renderSheet();}if(t.b&&t.b.zone){o.baked=true;markDirty(t);}}}else if(o.site&&!o.b)consEnd(o);}roadWorkStep(cdt);}
+    {const cdt=dt*(speed?Math.max(speed,1):0);for(const k in objs){const o=objs[k];if(o.b&&o.grow<1){{const tb=G.tiles[k]&&G.tiles[k].b,fl=floodOut(tb);if(o.site&&o.site.ws)for(const w of o.site.ws)w.visible=!fl;if(fl)continue;}/* a flooded building site stops: the crew leaves until the water has gone and the site is cleaned up */consStep(o,cdt);if(o.grow>=1){const t=G.tiles[k];if(t.b){delete t.b.uc;dirty=true;doorT=0;if(selT===t)renderSheet();}if(t.b&&t.b.zone){o.baked=true;markDirty(t);}}}else if(o.site&&!o.b)consEnd(o);}roadWorkStep(cdt);}
   }catch(e){simErr(e);}
   if(clockMode==='device'){const d=new Date();clock=(d.getHours()+d.getMinutes()/60+d.getSeconds()/3600)/24;}else if(clockMode==='day')clock=.4;else if(clockMode==='cycle')clock=(clock+dt*Math.max(speed,.5)/180)%1;
   const ang=clock*Math.PI*2-Math.PI/2, el=Math.sin(ang);
