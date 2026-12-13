@@ -2299,6 +2299,22 @@ function clipOut(out,i0,j0,keep,only){const f=arr=>{if(!arr)return;for(const e o
     for(let i=0;i<n;i++){const k=i*9;if(keep((p[k]+p[k+3]+p[k+6])/3,(p[k+2]+p[k+5]+p[k+8])/3))ok.push(i);else drop++;}if(!drop){e[0]=g;continue;}
     const ng=new THREE.BufferGeometry();for(const nm in g.attributes){const a=g.attributes[nm],sz=a.itemSize,src=a.array,dst=new src.constructor(ok.length*3*sz);ok.forEach((ti,j)=>{for(let q=0;q<3*sz;q++)dst[j*3*sz+q]=src[ti*3*sz+q];});ng.setAttribute(nm,new THREE.BufferAttribute(dst,sz,a.normalized));}e[0]=ng;}};
   f(out.road.slice(i0));if(out.bdet)f(out.bdet.slice(j0));}
+// a road tile on a curved ramp: every piece drawn on it (asphalt, lines, kerbs, sidewalks) is cut into slices 1/8 of a tile long
+// along the slope, so all of them follow the same curve. A long piece kept straight between its ends sank under the road
+// where the curve bulged above it (the centre line disappeared on part of a bridge approach) or floated where it dipped.
+function rampSlice(g,t){const d=t._ramp,dx=d[0],dz=d[1],ox=wx(t.x),oz=wx(t.z),S=8;
+  if(g.index)g=g.toNonIndexed();const P=g.attributes.position,Nn=g.attributes.normal,U=g.attributes.uv,n=P.count;
+  const sv=k=>(P.getX(k)-ox)*dx+(P.getZ(k)-oz)*dz+.5;
+  // nothing to do when no triangle spans more than one slice
+  let need=false;for(let k=0;k<n&&!need;k+=3){const a=sv(k),b=sv(k+1),c=sv(k+2);if(Math.floor(Math.min(a,b,c)*S+1e-6)!==Math.floor(Math.max(a,b,c)*S-1e-6))need=true;}if(!need)return g;
+  const op=[],on=[],ou=[];
+  const V=k=>({s:sv(k),p:[P.getX(k),P.getY(k),P.getZ(k)],n:Nn?[Nn.getX(k),Nn.getY(k),Nn.getZ(k)]:[0,1,0],u:U?[U.getX(k),U.getY(k)]:[0,0]});
+  const L=(a,b,f)=>({s:a.s+(b.s-a.s)*f,p:a.p.map((v,i)=>v+(b.p[i]-v)*f),n:a.n.map((v,i)=>v+(b.n[i]-v)*f),u:a.u.map((v,i)=>v+(b.u[i]-v)*f)});
+  const clip=(poly,lim,keepAbove)=>{const r=[];for(let i=0;i<poly.length;i++){const A=poly[i],B=poly[(i+1)%poly.length],ia=keepAbove?A.s>=lim:A.s<=lim,ib=keepAbove?B.s>=lim:B.s<=lim;if(ia)r.push(A);if(ia!==ib)r.push(L(A,B,(lim-A.s)/(B.s-A.s)));}return r;};
+  for(let k=0;k<n;k+=3){const tri=[V(k),V(k+1),V(k+2)],lo=Math.min(tri[0].s,tri[1].s,tri[2].s),hi=Math.max(tri[0].s,tri[1].s,tri[2].s);
+    for(let j=Math.floor(lo*S+1e-6);j<=Math.floor(hi*S-1e-6);j++){let poly=tri;if(lo<j/S)poly=clip(poly,j/S,true);if(hi>(j+1)/S)poly=clip(poly,(j+1)/S,false);
+      for(let i=1;i+1<poly.length;i++)for(const v of[poly[0],poly[i],poly[i+1]]){op.push(...v.p);on.push(...v.n);ou.push(...v.u);}}}
+  const r=new THREE.BufferGeometry();r.setAttribute('position',new THREE.Float32BufferAttribute(op,3));r.setAttribute('normal',new THREE.Float32BufferAttribute(on,3));if(U)r.setAttribute('uv',new THREE.Float32BufferAttribute(ou,2));g.dispose();return r;}
 function roadParts0(t,out){
   if(t.cv){t._ramp=null;const c=G.curves&&G.curves[t.cv];if(c&&t.cvi===0)curveParts(c,out);return;}
   if(t.ix==='ichg'&&t._mOv==null){const I=ichgInfo(t);if(I){t._ramp=null;ichgParts(t,I,out);return;}}
@@ -2390,7 +2406,8 @@ function roadParts0(t,out){
   else{if(m&1)runs.push({ax:'z',s0:-.5,s1:-C,g:ag[1],f:sg=>jHas(F,sg,-1)});if(m&4)runs.push({ax:'z',s0:C,s1:.5,g:ag[4],f:sg=>jHas(F,sg,1)});if(m&8)runs.push({ax:'x',s0:-.5,s1:-C,g:ag[8],f:sg=>jHas(F,-1,sg)});if(m&2)runs.push({ax:'x',s0:C,s1:.5,g:ag[2],f:sg=>jHas(F,1,sg)});}
   const ym=y+.0012;
   const line=(R,u,w,c,dash,yy=ym)=>{const seg=(a,b)=>{if(b-a<.005)return;R.ax==='z'?q(u-w/2,a,u+w/2,b,yy,c):q(a,u-w/2,b,u+w/2,yy,c);};
-    if(!dash)seg(R.s0,R.s1);else for(const[a,b]of DASH)seg(Math.max(a,R.s0),Math.min(b,R.s1));};
+    /* a solid line is laid in short pieces so it follows a ramp's curve (one long piece cut straight under the curved road surface and vanished) */
+    if(!dash){const n=t._ramp?Math.max(1,Math.ceil((R.s1-R.s0)/.125)):1;for(let i=0;i<n;i++)seg(R.s0+(R.s1-R.s0)*i/n,R.s0+(R.s1-R.s0)*(i+1)/n);}else for(const[a,b]of DASH)seg(Math.max(a,R.s0),Math.min(b,R.s1));};
   const strip=(R,u0,u1,c,yy=ym)=>R.ax==='z'?q(u0,R.s0,u1,R.s1,yy,c):q(R.s0,u0,R.s1,u1,yy,c);
   const lbox=(R,u,w,h,c,trim=0)=>{const a=R.s0+(R.s0>-.5?trim:0),b=R.s1-(R.s1<.5?trim:0);if(b-a<.01)return;R.ax==='z'?bx(u-w/2,a,u+w/2,b,y,h,c):bx(a,u-w/2,b,u+w/2,y,h,c);};
   for(const R of runs){const r=R.g.r,bk=R.g.bk;
@@ -2416,7 +2433,7 @@ function roadParts0(t,out){
       q(ns?Math.min(u0,u0+sg*.012):-.5,ns?-.5:Math.min(u0,u0+sg*.012),ns?Math.max(u0,u0+sg*.012):.5,ns?.5:Math.max(u0,u0+sg*.012),y+.0063,RCOL.curb);
       if(sws==='t'&&sw>=.07){const uc=sg*(C+sw*.27),hs=Math.min(.03,sw*.25);for(const j of[-.28,.28])ns?q(uc-hs,j-hs,uc+hs,j+hs,y+.0064,RCOL.pit):q(j-hs,uc-hs,j+hs,uc+hs,y+.0064,RCOL.pit);}}}
   // ramp onto a bridge: lift everything on this tile along a slope (ground-level vertices stay put)
-  if(t._ramp){const EL=t._ramp[5]==='el';for(let i=i0;i<out.road.length;i++){const g=out.road[i][0],p=g.attributes.position;for(let k=0;k<p.count;k++){const yy=p.getY(k);if(yy>.005||EL)p.setY(k,yy+rampAt(t,p.getX(k),p.getZ(k)));}}}
+  if(t._ramp){const EL=t._ramp[5]==='el';for(let i=i0;i<out.road.length;i++){if(EL)out.road[i][0]=rampSlice(out.road[i][0],t);const g=out.road[i][0],p=g.attributes.position;for(let k=0;k<p.count;k++){const yy=p.getY(k);if(yy>.005||EL)p.setY(k,yy+rampAt(t,p.getX(k),p.getZ(k)));}}}
   if(t._ramp&&t._ramp[5]==='el'&&out.bdet&&!t.water)elevSupport(t,m,X,Z,C+(sws==='n'?.03:sw)+.012,out);
   // an interchange approach climbs on an embankment held by retaining walls (open where the slip ramps join)
   if(t._ramp&&t._ramp[4]&&t._ramp[5]!=='el'&&out.bdet){const[dx,dz]=t._ramp,px=-dz,pz=dx,gsT=t._ramp[5]==='gs',bigW=!gsT&&isBigIx(t._ramp[4]===1?T(t.x+dx,t.z+dz):T(t.x+2*dx,t.z+2*dz)),E=bigW?C+.006:C+(sws==='n'?.03:sw)+.012,pos=[],top=bigW?0:.006;
