@@ -904,17 +904,17 @@ let OUTW=[],outWKey='';
 function outWCompute(){OUTW=[];if(!G)return;const seaRow=SEA_W+N/2-3,rows=[['W',i=>T(0,i)],['E',i=>T(N-1,i)],['N',i=>T(i,0)]];
   for(const[side,f]of rows){let st=-1;for(let i=0;i<=N;i++){const w=i<N&&f(i)&&f(i).water;if(w&&st<0)st=i;if(!w&&st>=0){const e=i-1,w0=e-st+1,s0=st;st=-1;
     // water that runs into the open sea in the south corner is a bay or coast: it carries on outside as open sea
-    if(side!=='N'&&e>=seaRow){const c=(s0+N+12)/2,ph=(s0*1.37+side.charCodeAt(0))%6.283;OUTW.push({side,c,w0:N+12-s0,ph,A:4,L:OUT_FAR,lake:false,sea:true});continue;}
+    if(side!=='N'&&e>=seaRow){const c=(s0+N+12)/2,ph=(s0*1.37+side.charCodeAt(0))%6.283;OUTW.push({side,c,w0:N+12-s0,ph,A:1.2,L:OUT_FAR,lake:false,sea:true});continue;}
     // a channel that would run along the expressway or the intercity railway outside the map is kept short
     const c=(s0+e+1)/2,ph=(c*1.37+side.charCodeAt(0))%6.283,nearLine=side!=='N'&&[N/2,OFF-1+.5].some(r=>Math.abs(c-r)<w0/2+6);
     OUTW.push({side,c,w0,ph,A:Math.min(5,1+w0*.25),L:nearLine?Math.max(3,w0*.6):OUT_FAR,lake:w0>16});}}}}
 // centre offset and half width of a channel at a distance d (tiles) from the map edge
 function outWShape(o,d){const sm=v=>v<=0?0:v>=1?1:v*v*(3-2*v);const cen=o.c+o.A*sm(d/14)*Math.sin(d*.07+o.ph)+o.A*.5*sm(d/20)*Math.sin(d*.023+o.ph*1.7);
-  let hw=o.w0/2+Math.min(o.w0*.05,3)*sm(d/10)*Math.sin(d*.11+o.ph*2.3);if(o.lake)hw*=1-(1-Math.max(.3,6/o.w0))*sm(d/(o.w0*1.4));
+  let hw=o.w0/2+(o.sea?.6:Math.min(o.w0*.05,3))*sm(d/10)*Math.sin(d*.11+o.ph*2.3);if(o.lake)hw*=1-(1-Math.max(.3,6/o.w0))*sm(d/(o.w0*1.4));
   if(d>o.L-4)hw*=Math.max(0,(o.L-d)/4);return[cen,hw];}
 // how far inside a channel a point outside the map is (tiles; >0 = water), in map tile units (0..N along each edge)
 function outWDepth(u,v){let best=-99;const h=N;for(const o of OUTW){let d,l;if(o.side==='W'){if(u>=0)continue;d=-u;l=v;}else if(o.side==='E'){if(u<h)continue;d=u-h;l=v;}else{if(v>=0)continue;d=-v;l=u;}
-    if(d>o.L+1)continue;const[cen,hw]=outWShape(o,d);const k=hw-Math.abs(l-cen);if(k>best)best=k;}return best;}
+    if(d>o.L+1)continue;const[cen,hw]=outWShape(o,d);const k=o.sea?l-(cen-hw):hw-Math.abs(l-cen);if(k>best)best=k;}return best;}/* (the sea: water all the way out from its coast) */
 const outWTile=(x,z)=>OUTW.length&&outWDepth(x+.5,z+.5)>0?1:0;
 function buildShore(){shoreDirty=false;if(shoreG){scene.remove(shoreG);shoreG.traverse(o=>{if(o.geometry)o.geometry.dispose();});shoreG=null;}if(!G)return;
   {const k=G.map+'|'+G.tiles.filter(t=>t.water&&t.resv==null&&(t.x===0||t.z===0||t.x===N-1)).map(t=>t.x*N+t.z).join(',');if(k!==outWKey){outWKey=k;outWCompute();forestFit();}}
@@ -972,7 +972,7 @@ function buildShore(){shoreDirty=false;if(shoreG){scene.remove(shoreG);shoreG.tr
   // the channels outside the map: the same layers (sand, wet sand, foam, water) from a field built from the channel's shape
   // fine next to the map (where it meets the water inside), coarser further out, plain sand and water towards the horizon
   for(const o of OUTW){const hwM=o.w0/2*1.12+o.A*1.6+5,Lm=o.L+2,near=OUTW.filter(c=>c.side===o.side&&Math.abs(c.c-o.c)<c.w0/2+o.w0/2+14),
-      depth=(u,v)=>{let b=-99;for(const c of near){let d,l;if(c.side==='W'){d=-u;l=v;}else if(c.side==='E'){d=u-N;l=v;}else{d=-v;l=u;}if(d>c.L+1)continue;const[cen,hw]=outWShape(c,d);const k=hw-Math.abs(l-cen);if(k>b)b=k;}return b;};
+      depth=(u,v)=>{let b=-99;for(const c of near){let d,l;if(c.side==='W'){d=-u;l=v;}else if(c.side==='E'){d=u-N;l=v;}else{d=-v;l=u;}if(d>c.L+1)continue;const[cen,hw]=outWShape(c,d);const k=c.sea?l-(cen-hw):hw-Math.abs(l-cen);if(k>b)b=k;}return b;};
     for(const[d0,d1,q,lite]of[[0,40,.25,0],[40,120,.5,0],[120,Lm,2,1]]){if(d0>=Lm)break;const e1=Math.min(d1,Lm);let ux0,ux1,vz0,vz1;
       if(o.side==='W'){ux0=-e1;ux1=-d0;vz0=o.c-hwM;vz1=o.c+hwM;}else if(o.side==='E'){ux0=N+d0;ux1=N+e1;vz0=o.c-hwM;vz1=o.c+hwM;}else{ux0=o.c-hwM;ux1=o.c+hwM;vz0=-e1;vz1=-d0;}
       const sx=Math.round((ux1-ux0)/q)+1,sz=Math.round((vz1-vz0)/q)+1,Fo=new Float32Array(sx*sz),FSo=new Float32Array(sx*sz);
