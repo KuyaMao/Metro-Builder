@@ -2324,7 +2324,7 @@ function roadParts0(t,out){
       if(!ihH(nb,t)&&nb.ix==='ichg'&&ichgInfo(nb)){t._ramp=[dx,dz,ICH_H/2,ICH_H,1];break;}
       const n2=T(t.x+2*dx,t.z+2*dz);if(n2&&n2.ix==='ichg'&&!ihH(n2,t)&&nb.road&&!nb.cv&&!ihH(n2,nb)&&roadMask(nb)===(dx?10:5)&&ichgInfo(n2)){t._ramp=[dx,dz,0,ICH_H/2,2];break;}}
   if(!t._ramp&&!t.cv&&t.ix!=='gs'&&t._mOv==null){const hc=t._eh||0;
-    if(straight){const dx=m===5?0:1,dz=1-dx,ax=dx?'x':'z',eg=sg=>{const n=T(t.x+dx*sg,t.z+dz*sg);if(!n||!n.road||n.cv)return hc;const hn=elOf(n,ax),st=!n.water&&!n.cv&&n.ix!=='gs'&&(roadMask(n)===5||roadMask(n)===10);return st?(hc+hn)/2:hn;};
+    if(straight){const dx=m===5?0:1,dz=1-dx,ax=dx?'x':'z',eg=sg=>{const n=T(t.x+dx*sg,t.z+dz*sg);if(!n||!n.road||n.cv)return hc;/* a bridge stays level right to its end: the bank's approach takes the whole slope (it meets the deck at the deck's height) */if(t.water&&!n.water)return hc;const hn=elOf(n,ax),st=!n.water&&!n.cv&&n.ix!=='gs'&&(roadMask(n)===5||roadMask(n)===10);return st?(hc+hn)/2:hn;};
       const e0=eg(-1),e1=eg(1);if(Math.abs(e0)+Math.abs(e1)+Math.abs(hc)>1e-4)t._ramp=[dx,dz,e0,e1,9,'el',hc];}
     else if(Math.abs(hc)>1e-4)t._ramp=[1,0,hc,hc,9,'el',hc];}
   if(t._gsLift)t._ramp=t._gsLift;
@@ -2343,7 +2343,7 @@ function roadParts0(t,out){
   const outer=[[-.5,-.5,-C,-C],[C,-.5,.5,-C],[-.5,C,-C,.5],[C,C,.5,.5]];if(!(m&1))outer.push([-C,-.5,C,-C]);if(!(m&4))outer.push([-C,C,C,.5]);if(!(m&8))outer.push([-.5,-C,-C,C]);if(!(m&2))outer.push([C,-C,.5,C]);
   for(const d of[1,2,4,8])if(m&d&&ag[d].Ca<C-.002){const a=ag[d].Ca;if(d===1)outer.push([-C,-.5,-a,-C],[a,-.5,C,-C]);if(d===4)outer.push([-C,C,-a,.5],[a,C,C,.5]);if(d===8)outer.push([-.5,-C,-C,-a],[-.5,a,-C,C]);if(d===2)outer.push([C,-C,.5,-a],[C,a,.5,C]);}
   // narrow streets: the sidewalk is sw wide and the rest of the tile is a grass strip (the ground shows through)
-  const E=C+sw,ixAp=!!(t._ramp&&t._ramp[4]&&t._ramp[5]!=='el'&&t._ramp[5]!=='gs'&&!isBigIx(t._ramp[4]===1?T(t.x+t._ramp[0],t.z+t._ramp[1]):T(t.x+2*t._ramp[0],t.z+2*t._ramp[1]))),/* an interchange approach on its embankment: the sidewalk keeps its normal width, the wall stands at its edge */vg=sws!=='n'&&!t.water&&(!t._ramp||t._ramp[5]==='el'||t._ramp[5]==='gs'||ixAp)&&E<.46&&!hw,F=straight?null:jFil(t);
+  const E=C+sw,ixAp=!!(t._ramp&&t._ramp[4]&&t._ramp[5]!=='el'&&t._ramp[5]!=='gs'&&!isBigIx(t._ramp[4]===1?T(t.x+t._ramp[0],t.z+t._ramp[1]):T(t.x+2*t._ramp[0],t.z+2*t._ramp[1]))),/* an interchange approach on its embankment: the sidewalk keeps its normal width, the wall stands at its edge */vg=sws!=='n'&&(!t.water||straight)&&(!t._ramp||t._ramp[5]==='el'||t._ramp[5]==='gs'||ixAp)&&E<.46&&!hw,F=straight?null:jFil(t);
   // does this strip of the tile (x0..x1, z0..z1, tile-local) lie in front of a building or building site? It is when it
   // reaches a tile edge whose neighbour across that edge (or, at a corner, the tile across the corner) carries one
   const hasB=n=>!!(n&&!n.road&&(n.b||n.ref!=null)),frontB=(x0,z0,x1,z1)=>{const xa=Math.min(x0,x1),xb=Math.max(x0,x1),za=Math.min(z0,z1),zb=Math.max(z0,z1),
@@ -2355,13 +2355,14 @@ function roadParts0(t,out){
   const cDist=(px,pz)=>{let d=Math.hypot(Math.max(0,Math.abs(px)-C),Math.max(0,Math.abs(pz)-C));for(const dd of[1,2,4,8])if(m&dd){const a=ag[dd].Ca,ex=dd&5?Math.max(0,Math.abs(px)-a):Math.max(0,(dd===2?C-px:px+C)),ez=dd&5?Math.max(0,(dd===4?C-pz:pz+C)):Math.max(0,Math.abs(pz)-a);d=Math.min(d,Math.hypot(ex,ez));}return d;};
   for(const[x0,z0,x1,z1]of outer){if(Math.abs(x1-x0)<.002||Math.abs(z1-z0)<.002)continue;
     // no sidewalks: the natural ground of the map shows beside the road (no painted lawn); a highway has a paved shoulder; a bridge deck stays concrete
-    if(sws==='n'){if(t.water)q(x0,z0,x1,z1,y-.0005,0x9a958c);else if(hw)q(x0,z0,x1,z1,y,RCOL.hasp);
+    if(sws==='n'){if(t.water&&!straight)q(x0,z0,x1,z1,y-.0005,0x9a958c);else if(hw&&!t.water)q(x0,z0,x1,z1,y,RCOL.hasp);
       // in front of a building or building site the strip is paved flush right up to the lot line (its forecourt and
       // driveway reach the road), so no strip of ground is left between the road and the building
       else if(!t.el&&!t._ramp&&frontB(x0,z0,x1,z1))q(x0,z0,x1,z1,y-.0005,RCOL.walk);
       // raised or sunken road without sidewalks: a concrete deck strip out to the parapet (E), nothing beyond it
-      else if(t.el){const Ed=t._ramp?C+.03:E,ct=(a0,a1)=>{const p=[a0,a1];for(const e of[-Ed,Ed])if(e>a0+.002&&e<a1-.002)p.splice(p.length-1,0,e);return p;},xs=ct(Math.min(x0,x1),Math.max(x0,x1)),zs=ct(Math.min(z0,z1),Math.max(z0,z1));
-        for(let i=0;i<xs.length-1;i++)for(let j=0;j<zs.length-1;j++)if(cDist((xs[i]+xs[i+1])/2,(zs[j]+zs[j+1])/2)<=Ed-C+.004)q(xs[i],zs[j],xs[i+1],zs[j+1],y-.0005,0x9a958c);}
+      /* (a straight bridge: the deck is only as wide as the road, so its shoulder stops at the parapet too) */
+      else if(t.el||t.water){const Ed=t._ramp?C+.03:E,ct=(a0,a1)=>{const p=[a0,a1];for(const e of[-Ed,Ed])if(e>a0+.002&&e<a1-.002)p.splice(p.length-1,0,e);return p;},xs=ct(Math.min(x0,x1),Math.max(x0,x1)),zs=ct(Math.min(z0,z1),Math.max(z0,z1));
+        for(let i=0;i<xs.length-1;i++)for(let j=0;j<zs.length-1;j++)if(cDist((xs[i]+xs[i+1])/2,(zs[j]+zs[j+1])/2)<=Ed-C+.004)q(xs[i],zs[j],xs[i+1],zs[j+1],y-.0005,hw?RCOL.hasp:0x9a958c);}
       continue;}
     if(!vg){bx(x0,z0,x1,z1,y-.004,.01,RCOL.walk);continue;}
     const elT=!!(t._ramp&&t._ramp[5]==='el'),Ee=elT?E+.012:E,cut=(a0,a1)=>{const p=[Math.min(a0,a1),Math.max(a0,a1)];for(const e of[-Ee,Ee])if(e>p[0]+.002&&e<p[p.length-1]-.002)p.splice(p.length-1,0,e);return p.sort((u,v)=>u-v);};
@@ -2395,7 +2396,7 @@ function roadParts0(t,out){
   for(const R of runs){const r=R.g.r,bk=R.g.bk;
     if(r===RT.s)line(R,0,.018,RCOL.yel,true);
     else if(r===RT.a){line(R,-.011,.009,RCOL.yel,false);line(R,.011,.009,RCOL.yel,false);for(const sg of[-1,1]){line(R,sg*(r.lo[0]+r.lo[1])/2,.011,RCOL.wht,true);if(!bk&&!(R.f&&R.f(sg)))line(R,sg*(r.cw-.014),.008,RCOL.wht,false);}}
-    else if(r===RT.b){const mo=MEDOPEN.get(key(t));if(mo!=null&&R.s0<mo-.2&&R.s1>mo+.2){for(const RR of[{...R,s1:mo-.2},{...R,s0:mo+.2}]){lbox(RR,0,r.med*2,.012,RCOL.curb,.02);lbox(RR,0,r.med*2-.016,.0135,RCOL.med,.02);}}else{lbox(R,0,r.med*2,.012,RCOL.curb,.02);lbox(R,0,r.med*2-.016,.0135,RCOL.med,.02);}for(const sg of[-1,1]){line(R,sg*(r.lo[0]+r.lo[1])/2,.011,RCOL.wht,true);if(!bk&&!(R.f&&R.f(sg)))line(R,sg*(r.cw-.014),.008,RCOL.wht,false);}}
+    else if(r===RT.b){/* on a bridge the median is a raised concrete strip (no grass on a deck) */const mc=t.water?RCOL.bar:RCOL.med,mo=MEDOPEN.get(key(t));if(mo!=null&&R.s0<mo-.2&&R.s1>mo+.2){for(const RR of[{...R,s1:mo-.2},{...R,s0:mo+.2}]){lbox(RR,0,r.med*2,.012,RCOL.curb,.02);lbox(RR,0,r.med*2-.016,.0135,mc,.02);}}else{lbox(R,0,r.med*2,.012,RCOL.curb,.02);lbox(R,0,r.med*2-.016,.0135,mc,.02);}for(const sg of[-1,1]){line(R,sg*(r.lo[0]+r.lo[1])/2,.011,RCOL.wht,true);if(!bk&&!(R.f&&R.f(sg)))line(R,sg*(r.cw-.014),.008,RCOL.wht,false);}}
     else{lbox(R,0,.03,.03,RCOL.bar);lbox(R,0,.05,.008,RCOL.bar);for(const sg of[-1,1]){line(R,sg*.24,.014,RCOL.wht,true);line(R,sg*.045,.008,RCOL.yel,false);line(R,sg*.44,.01,RCOL.wht,false);if(!rampRail(t))lbox(R,sg*.485,.008,.026,RCOL.rail);}}
     if(bk)for(const sg of[-1,1]){if(R.f&&R.f(sg))continue;strip(R,sg>0?r.cw:-r.cw-bk,sg>0?r.cw+bk:-r.cw,RCOL.bike);line(R,sg*r.cw,.007,RCOL.wht,false,ym+.0004);}
   }
@@ -2442,35 +2443,38 @@ function bridgeParts(t,m,X,Z,out){const ns=!!(m&5)&&!(m&10),P=(u,v)=>ns?[X+v,Z+u
   // everything is drawn relative to the deck: the road surface is at .012+h (h = the bridge height from bridgeProfile)
   const h=t._eh||t._bh||.12,dy=.012+h-.142,B=(u,v,du,dv,y0,hh,c)=>{const[a,b]=P(u,v);out.bdet.push([RB(ns?dv:du,hh,ns?du:dv,a,y0+dy,b),c]);};
   const Bg=(u,v,du,dv,y0,hh,c)=>{const[a,b]=P(u,v);out.bdet.push([RB(ns?dv:du,hh,ns?du:dv,a,y0,b),c]);};   // ground-based (not lifted)
-  B(0,0,1,1,.106,.03,conc);                                  // deck slab (top kept below the road surface so they never z-fight)
-  for(const s of[-1,1]){B(0,s*.49,1,.025,.085,.06,dark);B(0,s*.505,1,.008,.08,.006,0x6f6b64);}  // edge fascia with a drip groove
+  // the deck is as wide as the road it carries (carriageway and sidewalks, out to where the approach's walls stand), not the whole
+  // tile: a street bridge is a street with parapets, never a wide bare concrete slab with a narrow road down its middle
+  const dam=t.dam!=null,g0=roadGeo(t),Ed=g0.C+(g0.sws==='n'?.03:g0.sw)+.004,W=dam||(m!==5&&m!==10)?.49:Math.min(.49,Ed+.03);
+  B(0,0,1,2*W,.106,.03,conc);                                  // deck slab (top kept below the road surface so they never z-fight)
+  for(const s of[-1,1]){B(0,s*W,1,.025,.085,.06,dark);B(0,s*(W+.015),1,.008,.08,.006,0x6f6b64);}  // edge fascia with a drip groove
   // twin steel box girders (deeper on a tall bridge with long spans), a crossbeam at mid-tile
-  const dam=t.dam!=null;/* the street along the top of a dam: the dam's own piers carry the deck (no girders, river piers or pylon) */
-  const gd=h>.3?.07:.044;if(!dam){for(const v of[-.27,.27]){B(0,v,1,.11,.112-gd,gd,0x8f969c);B(0,v,1,.13,.108-gd,.006,0x7c8388);}
-  B(0,0,.035,.66,.075,.03,0x8f969c);}
+  /* the street along the top of a dam: the dam's own piers carry the deck (no girders, river piers or pylon) */
+  const gd=h>.3?.07:.044;if(!dam){for(const v of[-W*.55,W*.55]){B(0,v,1,.11,.112-gd,gd,0x8f969c);B(0,v,1,.13,.108-gd,.006,0x7c8388);}
+  B(0,0,.035,W*1.35,.075,.03,0x8f969c);}
   // piers on every other tile: footing in the river bed, a wall pier (two round columns on a tall bridge) up to a cap with bearings
-  if(!dam&&((ns?t.z:t.x)&1)===0){const top=.035+dy+.142-.142,cy=.112-gd+dy-.03;Bg(0,0,.24,.66,-.11,.04,dark);
-    if(h>.3){for(const v of[-.2,.2]){const[a,b]=P(0,v);out.bdet.push([new THREE.CylinderGeometry(.04,.05,cy+.08,16).translate(a,(cy-.08)/2,b),conc]);}Bg(0,0,.06,.44,cy*.55,.035,conc);}
-    else Bg(0,0,.085,.3,-.08,cy+.08,conc);
-    Bg(0,0,.12,.78,cy,.022,conc);for(const v of[-.27,.27])Bg(0,v,.06,.06,cy+.022,.008,0x4a4a4a);}
+  if(!dam&&((ns?t.z:t.x)&1)===0){const top=.035+dy+.142-.142,cy=.112-gd+dy-.03;Bg(0,0,.24,W*1.35,-.11,.04,dark);
+    if(h>.3){for(const v of[-W*.41,W*.41]){const[a,b]=P(0,v);out.bdet.push([new THREE.CylinderGeometry(.04,.05,cy+.08,16).translate(a,(cy-.08)/2,b),conc]);}Bg(0,0,.06,W*.9,cy*.55,.035,conc);}
+    else Bg(0,0,.085,W*.61,-.08,cy+.08,conc);
+    Bg(0,0,.12,W*1.6,cy,.022,conc);for(const v of[-W*.55,W*.55])Bg(0,v,.06,.06,cy+.022,.008,0x4a4a4a);}
   // parapets: a concrete safety-shape barrier with a steel rail on top; lamp posts on alternate tiles
-  for(const s of[-1,1]){B(0,s*.472,1,.04,.142,.032,0xcfcbc3);B(0,s*.472,1,.022,.174,.008,0xc7ccd1);
-    for(let i=0;i<4;i++){const[a,b]=P(-.5+(i+.5)/4,s*.472);out.bdet.push([RB(.008,.014,.008,a,.174+dy,b),steel]);}
-    if(((ns?t.z:t.x)+(s>0?1:0))%2===0){const[a,b]=P(0,s*.48),[c2,d2]=P(0,s*.4);out.bdet.push([new THREE.CylinderGeometry(.006,.008,.2,8).translate(a,.142+dy+.1,b),0x8a9097]);
+  for(const s of[-1,1]){const pv=s*(W-.018);B(0,pv,1,.04,.142,.032,0xcfcbc3);B(0,pv,1,.022,.174,.008,0xc7ccd1);
+    for(let i=0;i<4;i++){const[a,b]=P(-.5+(i+.5)/4,pv);out.bdet.push([RB(.008,.014,.008,a,.174+dy,b),steel]);}
+    if(((ns?t.z:t.x)+(s>0?1:0))%2===0){const[a,b]=P(0,s*(W-.01)),[c2,d2]=P(0,s*(W-.09));out.bdet.push([new THREE.CylinderGeometry(.006,.008,.2,8).translate(a,.142+dy+.1,b),0x8a9097]);
       out.bdet.push([segG(a,.142+dy+.2,b,c2,.142+dy+.21,d2,.005),0x8a9097]);if(out.lit)out.lit.push([RB(.03,.006,.016,c2,.142+dy+.2,d2),0xfff1d0]);}}
   if(dam)return;
   // long crossings: a cable-stayed pylon over the middle tile
   const[r0,r1]=bridgeRun(t,ns),L=r0+r1+1;
-  if(L>=5&&r0===Math.floor((L-1)/2)&&!t.dug){const H=1.25+dy,lv=.57,conc=0xdedbd4;
+  if(L>=5&&r0===Math.floor((L-1)/2)&&!t.dug){const H=1.25+dy,lv=W+.08,conc=0xdedbd4;
     // H-shaped pylon: the legs stand outside the deck, the lower strut runs under it and the upper one far above traffic
     for(const s of[-1,1]){const[a,b]=P(0,s*lv);
       const leg=new THREE.CylinderGeometry(.03,.045,H+.18,4,1).rotateY(Math.PI/4).scale(1,1,1.4);if(!ns)leg.rotateY(Math.PI/2);out.bdet.push([leg.translate(a,(H+.18)/2-.18,b),conc]);
       // stay cables: a fan from the top of each leg down to anchors along the deck edge, both ways
-      const reach=Math.min(r0,r1)+.4;for(let k=1;k<=6;k++)for(const dir of[-1,1]){const d=k/6*reach,[ca,cb]=P(dir*d,s*.49),[ta,tb]=P(dir*.02,s*lv);(out.cab||(out.cab=[])).push([segG(ta,H-.04-k*.035,tb,ca,.17+dy,cb,.0045),0xeef0f2]);}
+      const reach=Math.min(r0,r1)+.4;for(let k=1;k<=6;k++)for(const dir of[-1,1]){const d=k/6*reach,[ca,cb]=P(dir*d,s*W),[ta,tb]=P(dir*.02,s*lv);(out.cab||(out.cab=[])).push([segG(ta,H-.04-k*.035,tb,ca,.17+dy,cb,.0045),0xeef0f2]);}
       out.lit.push([new THREE.SphereGeometry(.016,8,6).translate(a,H+.01,b),0xff3b30]);}
     B(0,0,.08,2*lv+.06,-.02,.06,conc);           // lower strut, under the deck
     Bg(0,0,.07,2*lv+.06,H-.1,.07,conc);          // upper strut, well above the traffic
-    for(const s of[-1,1])B(0,s*(.5+.035),.12,.07,.09,.06,conc);}}
+    for(const s of[-1,1])B(0,s*(W+.045),.12,.07,.09,.06,conc);}}
 // wooden electricity poles every other tile along one side of a street, with sagging wires to the next pole
 // where the pole-mounted street lights stand on a straight street (also used by the lamp placement)
 
