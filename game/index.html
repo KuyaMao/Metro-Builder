@@ -66,7 +66,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .btabs{flex:none}.btabs button{gap:6px}
 .btabs button svg{width:22px;height:22px;flex:none;border-radius:6px}
 .bcards{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:2px 6px 8px 2px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent}
-.bcards::-webkit-scrollbar,.sheet::-webkit-scrollbar{width:6px}.bcards::-webkit-scrollbar-thumb,.sheet::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:3px}
+.bcards::-webkit-scrollbar,.sheet::-webkit-scrollbar{width:6px}
+/* no scroll bars anywhere in the game (player's rule): every list and panel still scrolls with the wheel, touch, keys or a drag */
+*{scrollbar-width:none!important;-ms-overflow-style:none}
+*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}.bcards::-webkit-scrollbar-thumb,.sheet::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:3px}
 @media (min-width:640px){.bwrap{flex-direction:row}.btabs{flex-direction:column;overflow-x:hidden;overflow-y:auto;width:140px;touch-action:pan-y}.btabs button{flex-direction:row;justify-content:flex-start;min-height:42px;width:100%;text-align:left}}
 .sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-bottom:2px}
 #cam{position:fixed;right:8px;bottom:calc(130px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px;z-index:4}
@@ -152,7 +155,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 #sbSet .sbc{display:flex;flex-wrap:wrap;gap:5px;margin:3px 0}
 #menu #sbSet .sbc button{display:inline-block;width:auto;margin:0;padding:6px 11px;font-size:13.5px;min-height:34px;border-radius:8px;font-weight:600}
 #menu #sbSet .sbc button:hover{transform:none}
-#sbSet{max-height:calc(100vh - 150px);overflow:auto;padding-right:4px}
+#sbSet{max-height:calc(100vh - 150px);overflow:auto;scrollbar-width:none;-ms-overflow-style:none}
+#sbSet::-webkit-scrollbar{display:none}/* (still scrolls with the wheel, touch or keys; no bar, like the rest of the menu) */
 #menu #sbSet>button{margin:6px 0 0;min-height:46px;font-size:17px}
 #sbSet .sbc button.on{background:var(--acc);color:#10202a;border-color:transparent}
 #sbSet small{display:block;color:var(--mute);font-size:11.5px;margin-top:2px}
