@@ -8840,25 +8840,43 @@ const histLabel=k=>(SERV[k]&&SERV[k].name)||({R:'zoning',C:'zoning',I:'zoning',O
 const JN_ARM={sig:1,stop:1,yield:1,none:1,round:1,slip:2,rbig:2,ichg:4,dumb:4,spui:4,ddi:4,parclo:5,clov:5,trumpet:5,stack:5,turbine:5};
 let jnRt='road';
 const jnFreeT=t=>!!t&&owned(t)&&!t.road&&!t.b&&t.ref==null&&!t.water&&!t.rail&&!t.metro&&!t.runway&&!t.rcov&&!t.rca&&!t.cv&&!t.cvo&&!t.icv&&t.dam==null&&t.fld==null;
-function jnRoads(){const ix=ixOpt==='ichg'||!!IXV_BY[ixOpt],xx=['trumpet','stack','turbine'].includes(ixOpt);
+// a straight stretch of a single road (or its dead end) at ground level, where a junction can be put across it
+const RT_TOOL={s:'road',a:'avenue',b:'boulevard',h:'highway'};
+function jnLone(t){if(!t||!t.road||!owned(t)||t.water||t.cv||t.cvo||t.icv||t.rcov||t.rca||t.rail||t.metro||t.ix||t._ramp||(t.el||0)||t.dam!=null||isJn(t)||!RT_TOOL[t.rt])return null;
+  const m=roadMask(t);return m===5||m===1||m===4?'z':m===10||m===2||m===8?'x':null;}
+// the two roads of the junction: [the one along the x axis, the one along the z axis]
+function jnRoads(c){const ix=ixOpt==='ichg'||!!IXV_BY[ixOpt],xx=['trumpet','stack','turbine'].includes(ixOpt);
+  if(c&&c.road){const own=RT_TOOL[c.rt],ax=jnLone(c);let other;
+    if(!ix)other=jnRt;                                                        // at grade: the road chosen in the bar crosses it
+    else if(own==='highway')other=xx||jnRt==='highway'?'highway':jnRt;        // an interchange on an expressway: the crossing road
+    else{if(xx)return null;other='highway';}                                  // an interchange on a street: an expressway crosses it
+    return ax==='x'?[own,other]:[other,own];}
   return ix?['highway',xx||jnRt==='highway'?'highway':jnRt]:[jnRt,jnRt];}
-function jnPlan(c){const[RA,RB]=jnRoads(),three=ixOpt==='trumpet',nm=(IX_OPTS.find(o=>o[0]===ixOpt)||[0,'junction'])[1];
-  if(['round','rbig','slip','sig','stop','yield','none'].includes(ixOpt)&&(RA==='highway'||RB==='highway')){toast('Expressways have no at-grade junctions: pick an interchange');Snd.play('error');return;}
-  const arms=L=>{const o=[];for(let k=-L;k<=L;k++){o.push(T(c.x+k,c.z));if(k&&!(three&&k<0))o.push(T(c.x,c.z+k));}return o;};
+function jnPlan(c){const RR=jnRoads(c),nm=(IX_OPTS.find(o=>o[0]===ixOpt)||[0,'junction'])[1],lone=c.road?jnLone(c):null;
+  if(!RR){toast('A '+nm.toLowerCase()+' joins two expressways: put it on an expressway');Snd.play('error');return;}
+  const[RA,RB]=RR,three=ixOpt==='trumpet',ix=ixOpt==='ichg'||!!IXV_BY[ixOpt];
+  if(!ix&&(RA==='highway'||RB==='highway')){toast(lone?'An expressway can’t have an at-grade junction: pick an interchange':'Expressways have no at-grade junctions: pick an interchange');Snd.play('error');return;}
+  // tiles of each arm: the existing road's own arms may already be that road (it carries on); everything else must be free land
+  const okT=(t,ax)=>jnFreeT(t)||(lone===ax&&!!t&&t.road&&RT_TOOL[t.rt]===(ax==='x'?RA:RB)&&!t.ix&&!isJn(t)&&!t.cv&&!t._ramp&&!(t.el||0));
+  const side=three?(()=>{const ax=lone==='x'?'z':'x',free=d=>{for(let k=1;k<=5;k++){const t=ax==='z'?T(c.x,c.z+d*k):T(c.x+d*k,c.z);if(!jnFreeT(t))return false;}return true;};return free(1)?1:free(-1)?-1:1;})():0;
+  const arms=L=>{const o=[[c,'c']];for(let k=1;k<=L;k++)for(const d of[1,-1]){const tx=T(c.x+d*k,c.z),tz=T(c.x,c.z+d*k);
+      if(!(three&&(lone==='z'||!lone)&&d!==side))o.push([tx,'x']);if(!(three&&lone==='x'&&d!==side))o.push([tz,'z']);}return o;};
   const W=8,x0=Math.max(0,c.x-W),x1=Math.min(N-1,c.x+W),z0=Math.max(0,c.z-W),z1=Math.min(N-1,c.z+W),snap=new Map();
-  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){const k=z*N+x;snap.set(k,JSON.stringify(tEnc(G.tiles[k])));}const m0=G.money,C0=curvesJSON();
-  const back=()=>{for(const[k,v]of snap){const t=G.tiles[k];if(JSON.stringify(tEnc(t))===v)continue;t.b=null;t.ref=null;tDec(t,JSON.parse(v));t.ix=t.ix||null;ixPathsClear(t);setTree(t);redrawAround(t);}
+  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){const k=z*N+x;snap.set(k,JSON.stringify(tEnc(G.tiles[k])));}const m0=G.money;
+  const back=()=>{for(const[k,v]of snap){const t=G.tiles[k];if(JSON.stringify(tEnc(t))===v)continue;t.b=null;t.ref=null;tDec(t,JSON.parse(v));ixPathsClear(t);setTree(t);redrawAround(t);}
     const TS=new Set([...snap.keys()].map(k=>G.tiles[k]));for(const w of roadWorks)if(TS.has(w.g.userData.tl))w.t=Math.max(w.t,w.life);G.money=m0;refreshIchg();tlDirty=lampsDirty=true;netT=0;roadsT=0;dirty=true;};
   const t0=tool,e0=roadElev;let ok=false,room=false;
-  try{for(let L=JN_ARM[ixOpt]||1;L<=7&&!ok;L++){const A=arms(L);if(A.some(t=>!jnFreeT(t)))break;room=true;roadElev=0;
-      tool=RA;commit0(A.filter(t=>t.z===c.z));tool=RB;commit0(A.filter(t=>t.x===c.x).sort((a,b)=>a.z-b.z));tool='junction';
+  try{for(let L=JN_ARM[ixOpt]||1;L<=7&&!ok;L++){const A=arms(L);if(A.some(([t,ax])=>ax==='c'?!(jnFreeT(t)||t===c&&lone):!okT(t,ax)))break;room=true;roadElev=0;
+      const lx=A.filter(([t,ax])=>ax!=='z').map(q=>q[0]).sort((a,b)=>a.x-b.x),lz=A.filter(([t,ax])=>ax!=='x').map(q=>q[0]).sort((a,b)=>a.z-b.z);
+      // the existing road first (it may only need its stubs), then the crossing one over it
+      for(const[ln,rt]of lone==='z'?[[lz,RB],[lx,RA]]:[[lx,RA],[lz,RB]]){tool=rt;if(ln.some(t=>!t.road))commit0(ln);}tool='junction';
       if(ixOpt==='sig'?isJn(c):xOK(c,'junction')){if(ixOpt!=='sig')commit0([c]);ok=true;}else back();}}
   finally{tool=t0;roadElev=e0;}
-  if(!ok){if(G.curves&&curvesJSON()!==C0){}toast(room?'A '+nm.toLowerCase()+' doesn’t fit here: it needs more free land around it':'Not enough free land here for a '+nm.toLowerCase()+' (it needs '+(JN_ARM[ixOpt]||1)+' free tile'+((JN_ARM[ixOpt]||1)>1?'s':'')+' of road in every direction'+(three?' but one':'')+')');Snd.play('error');return;}
-  Snd.play('road');toast(nm+' laid out: draw roads on from its ends',3200);}
+  if(!ok){toast(room?'A '+nm.toLowerCase()+' doesn’t fit here: it needs more free land around it':'Not enough free land here for a '+nm.toLowerCase()+' (it needs '+(JN_ARM[ixOpt]||1)+' tile'+((JN_ARM[ixOpt]||1)>1?'s':'')+' of road in every direction'+(three?' but one':'')+(lone?', and the road it goes on must run straight on that far':'')+')');Snd.play('error');return;}
+  Snd.play('road');toast(nm+(lone?' built across the road':' laid out')+': draw roads on from its ends',3200);}
 function commit0(list){
   list=list.filter(Boolean);const out=list.length;list=list.filter(owned);if(out&&!list.length){landHint();return;}if(!list.length)return;
-  if(tool==='junction'&&list.length===1&&jnFreeT(list[0]))return jnPlan(list[0]);
+  if(tool==='junction'&&list.length===1&&(jnFreeT(list[0])||jnLone(list[0])))return jnPlan(list[0]);/* (on free land, or across a lone straight road: the junction is laid out with its crossing road) */
   if(tool==='railcurve'){const why=placeRailCurve(list[0],list[list.length-1]);if(why){toast(why);Snd.play('error');return;}dirty=true;Snd.play('road');toast('Curved railway built');updateHUD();return;}
   if(tool==='rail'&&list.some(t=>t&&!t.rail&&t.road&&!t.water&&(t.ix==='gs'||!(Math.abs(t._eh||0)<.01||(Math.abs(t.el||0)>=2&&Math.abs(t._eh||0)>=EL_S*2-1e-3))))){toast('A railway can cross a road at ground level, or pass under or over it where the road is 6 m or more up or down; not on its slope or through a flyover junction');Snd.play('error');return;}
   if(NETCOST[tool]){const l=netFilter(list);if(!l.length){toast(tool==='tram'?'Tram tracks go on streets and boulevards at ground level (not on avenues, highways or elevated roads)':tool==='tstop'?'Tram stops go on a straight stretch of tram track':tool==='buslane'?'Bus lanes go on roads':tool==='xwalk'?'Crosswalks go on straight streets or junctions with sidewalks':tool==='busstop'?'Bus stops go on straight streets with sidewalks':tool==='mstop'?'Metro stops go on a straight stretch of metro line':tool==='toll'?'Tap a straight piece of highway':tool==='junction'?((()=>{const q=list.find(t=>t&&isJn(t));return q&&(IXV_BY[ixOpt]||ixOpt==='ichg')&&ixNear(q);})()?'Too close to another interchange: keep at least 4 tiles between them along the highway':ixOpt==='stack'||ixOpt==='turbine'||ixOpt==='trumpet'?bigIxWhy(list.find(t=>t&&isJn(t))||list[0],ixOpt):ixOpt==='ichc'?'Tap where a highway crosses or meets a street, avenue or boulevard (no extra land needed: the turning ramps fly over the junction)':(ixOpt==='clov'||ixOpt==='parclo')?(ixOpt==='parclo'&&list[0]&&hhJ(list[0])?'Where two highways cross use the cloverleaf: a parclo has crossings at grade, which a highway cannot have':'A cloverleaf or parclo needs a full crossing (road on both sides of the highway, or a second highway), two straight tiles on every arm, and a clear 5×5 block of land around the junction for its loops and ramps'):(ixOpt==='ichg'||IXV_BY[ixOpt])?(list[0]&&isJn(list[0])&&hhJ(list[0])?'Where two expressways meet use a cloverleaf, trumpet, stack or turbine: this interchange has traffic lights or stop lines on its ramps, which an expressway-to-expressway link cannot have':'Tap where an expressway crosses or meets a street, avenue or boulevard (the corner land and the tiles two along the expressway on each side must be clear for the ramps)'):ixOpt==='round'?'Roundabouts go on junctions of streets, avenues or boulevards (not highways or bridges)':(ixOpt==='slip'||ixOpt==='rbig')?ixWhy(list[0]):'Tap a junction where three or four roads meet'):tool==='roadsign'?(sgOpt==='stop'||sgOpt==='yield'?'Stop and yield signs go on a straight street right next to a junction':'Signs go on straight road tiles'):tool==='roadmark'?'Markings go on straight road tiles':XTOOLS.has(tool)?'Footbridges and underpasses go on straight streets with sidewalks':'Blocked here');Snd.play('error');return;}if(!spend(l.length*NETCOST[tool]))return;
