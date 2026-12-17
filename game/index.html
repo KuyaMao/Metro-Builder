@@ -5566,6 +5566,48 @@ function labour(rs,adults){const W=[0,0,0,0,0],J=[0,0,0,0,0],JC=[0,0,0,0,0],JI=[
   const fr=J.map((j,i)=>j>0?F[i]/j:1),U=left.reduce((a,x)=>a+x,0),E=W.map((w,i)=>w-left[i]);
   const fill=(A)=>{const tot=A.reduce((a,x)=>a+x,0);return tot?A.reduce((a,x,i)=>a+x*fr[i],0)/tot:1;};
   return{W,J,F,fr,U,E,left,over,uR:W.map((w,i)=>w>0?left[i]/w:0),fillC:fill(JC),fillI:fill(JI),jobs:J.reduce((a,x)=>a+x,0),filled:F.reduce((a,x)=>a+x,0),workers:W.reduce((a,x)=>a+x,0)};}
+
+// ---------- companies, resources and production chains (like Cities: Skylines II) ----------
+// Specialised industry on resource land produces raw materials (crops, wood, ore, oil). Factories turn them into goods: food plants
+// and breweries use crops, textile mills crops, timber works wood, steel mills and cement works ore, chemical and plastics plants oil,
+// and electronics and car-parts plants use metal and plastics. Shops sell goods to residents and tourists. Each company buys its
+// inputs from the city's own production first and imports the rest over the outside connections (dearer: transport); what is left
+// over is exported. Warehouses (logistics), a cargo port and a train station on the railway (goods trains) cut transport costs. Without an outside connection nothing
+// can be imported or exported. A company that can't get inputs makes less; one that pays a lot for imports earns little: profit
+// drives industrial demand and the tax industry pays. Offices sell services, mostly outside the city. Exports pay trade tax to the city.
+const RES={crops:['Crops',1],wood:['Wood',1.1],ore:['Ore',1.4],oil:['Oil',1.8],food:['Food',2.2],drinks:['Drinks',2.4],textiles:['Clothing',2.6],furniture:['Furniture',2.8],plastics:['Plastics',2.6],chemicals:['Chemicals',3],metals:['Metals',3],concrete:['Concrete',2],electronics:['Electronics',6],vehicles:['Vehicles',7],services:['Office services',4]};
+const RAW_OF={farm:'crops',forest:'wood',ore:'ore',oil:'oil'};
+const RECIPE={food:['food',{crops:1}],brew:['drinks',{crops:.8}],textile:['textiles',{crops:.6}],wood:['furniture',{wood:1}],plast:['plastics',{oil:.8}],chem:['chemicals',{oil:1}],steel:['metals',{ore:1.2}],cement:['concrete',{ore:.8}],elec:['electronics',{metals:.5,plastics:.5}],auto:['vehicles',{metals:.7,plastics:.3}]};
+const BUY={food:.003,drinks:.0012,textiles:.0012,furniture:.0006,electronics:.0005,vehicles:.00025,chemicals:.0006};/* a resident a day */
+const CONCRETE_USE=.00015;/* building work, a resident a day */
+function econ(rs,LM){const P={},U={},S={},I={},X={},need={},R=k=>{P[k]=P[k]||0;U[k]=U[k]||0;S[k]=S[k]||0;I[k]=I[k]||0;X[k]=X[k]||0;};for(const k in RES)R(k);
+  const conn=exitsCache.length>0,port=roots().some(t=>t.b.kind==='port'||t.b.kind==='cargoport'),frt=roots().some(t=>t.b.kind==='train'&&!t.b.uc)&&G.tiles.some(t=>t.rail);/* (goods trains call at the city's train station) */
+  let logi=0,indJ=0;const fac=[];
+  for(const t of rs){const b=t.b;if(b.uc||b.zone!=='I'||floodOut(b))continue;const c=cap(b)*LM.fillI;indJ+=cap(b);
+    if(b.spec&&RAW_OF[b.spec]){P[RAW_OF[b.spec]]+=c*.05;continue;}const k=indKind(b);if(k==='logi'){logi+=cap(b);continue;}const r=RECIPE[k];if(r)fac.push([t,k,c*.04]);}
+  // transport cost of trade with the outside: lower with warehouses, a cargo port and freight rail
+  const tc=Math.max(.06,.25-Math.min(.12,indJ?logi/indJ*.6:0)-(port?.04:0)-(frt?.04:0));
+  // factories, in two rounds (raw materials first, then the plants that use metal and plastics): inputs from the city's own production
+  // first, then imports; with no outside connection a factory makes only what local inputs allow
+  let rev=0,cost=0;const rf=new Map();
+  for(const stage of[0,1]){const need={},plan=[];for(const[t,k,q]of fac){const st=(k==='elec'||k==='auto')?1:0;if(st!==stage)continue;plan.push([t,k,q]);for(const r in RECIPE[k][1])need[r]=(need[r]||0)+q*RECIPE[k][1][r];}
+    const loc={};for(const r in need){const free=Math.max(0,P[r]-U[r]);loc[r]=need[r]?Math.min(1,free/need[r]):1;}
+    const out={};
+    for(const[t,k,q]of plan){const[o,inp]=RECIPE[k];let f=1;if(!conn)for(const r in inp)f=Math.min(f,loc[r]);let c0=0,ims=0;const made=q*f;
+      for(const r in inp){const use=made*inp[r],li=use*(conn?loc[r]:1),im=use-li;U[r]+=use;I[r]+=im;ims+=im/Math.max(1e-9,use);c0+=li*RES[r][1]+im*RES[r][1]*(1+tc);}
+      out[o]=(out[o]||0)+made;rev+=made*RES[o][1];cost+=c0;rf.set(t,{k,o,f,made,imp:made?ims/Object.keys(inp).length:0,prof:made?(made*RES[o][1]-c0)/(made*RES[o][1]):0});}
+    for(const o in out)P[o]+=out[o];}
+  // offices: services
+  for(const t of rs){const b=t.b;if(!b.uc&&b.zone==='C'&&b.off&&!floodOut(b))P.services+=cap(b)*LM.fillC*.03;}
+  // shops: what residents and tourists buy
+  const pop=stats.pop||0,tour=(stats.tourists||0);let dem=0,got=0;
+  for(const g in BUY){const d=(pop+tour)*BUY[g];dem+=d*RES[g][1];const loc2=Math.max(0,P[g]-U[g]),fromLoc=Math.min(d,loc2),im=conn?d-fromLoc:0;S[g]+=fromLoc+im;I[g]+=im;got+=(fromLoc+im)*RES[g][1];}
+  {const d=pop*CONCRETE_USE,l=Math.min(d,P.concrete);U.concrete+=l;if(conn)I.concrete+=d-l;}
+  // the rest is exported (or piles up unsold with no way out)
+  let expV=0;const expBy={};for(const k in RES){const left=P[k]-U[k]-S[k];if(left>0&&conn){X[k]=left;expV+=left*RES[k][1]*(1-tc*.5);}}
+  for(const t of rs){const b=t.b;if(b.spec&&RAW_OF[b.spec]&&!b.uc){const r=RAW_OF[b.spec],sh=P[r]?X[r]/P[r]:0;expBy[b.spec]=(expBy[b.spec]||0)+cap(b)*LM.fillI*.05*sh*RES[r][1]*30*.3;}}
+  const profit=rev?(rev-cost)/rev:.3,unsold=conn?0:Object.keys(RES).reduce((a,k)=>a+Math.max(0,P[k]-U[k]-S[k])*RES[k][1],0);
+  return{P,U,S,I,X,conn,tc,goods:dem?clamp(got/dem,0,1.5):1,profit,unsold,rf,expTax:expV*30*.3,expBy,impV:Object.keys(RES).reduce((a,k)=>a+I[k]*RES[k][1]*(1+tc),0)*30};}
 function tick(){if(G&&G.mode==='career'&&!G.landTip&&stats.pop>=300&&ownedCount()<NP*NP){G.landTip=1;setTimeout(()=>{toast('Your city is growing · more land is for sale under City limits',3600);const b=document.querySelector('[data-c=land]');if(b){b.classList.add('pulse');setTimeout(()=>b.classList.remove('pulse'),6000);}},400);}
   if(dirty||!cov)computeCoverage();PRISON_ON=roots().some(t=>t.b.kind==='prison'&&!t.b.uc);
   let pop=0,cj=0,ij=0,hs=0,hn=0,up=0,riders=0,shopInc=0,lp=0;
@@ -5585,7 +5627,7 @@ function tick(){if(G&&G.mode==='career'&&!G.landTip&&stats.pop>=300&&ownedCount(
   // homes are wanted where there are jobs nobody fills; unemployment holds them back
   stats.dR=clamp(45+(LM.jobs-LM.filled-LM.U)/4-taxF+(hn?(hs/hn-50)/2:0),-100,100);
   stats.dC=clamp((pop*0.28-cj)/2+riders/40-taxF+5+(G.impB||0)-Math.max(0,.9-LM.fillC)*60,-100,100);G.impB=(G.impB||0)*.92;/* (no new shops and offices while their jobs stay empty) */
-  stats.dI=clamp((pop*0.32-ij)/2+18-taxF-Math.max(0,.9-LM.fillI)*60+rs.filter(t=>t.b.kind==='port'||t.b.kind==='shipyard').length*12+Math.min(12,rs.filter(t=>t.b.kind==='parktruck'&&!t.b.uc).length*6),-100,100);
+  stats.dI=clamp((pop*0.32-ij)/2+18-taxF-Math.max(0,.9-LM.fillI)*60+(stats.econ?clamp((stats.econ.profit-.25)*80,-30,15)-(stats.econ.unsold>0?15:0):0)/* (profitable companies expand; with nowhere to sell, they don't) */+rs.filter(t=>t.b.kind==='port'||t.b.kind==='shipyard').length*12+Math.min(12,rs.filter(t=>t.b.kind==='parktruck'&&!t.b.uc).length*6),-100,100);
   let tour=0,trade=0;for(const t of rs){const s=t.b.kind&&SERV[t.b.kind];if(s&&s.tour)tour+=s.tour*Math.min(3,t.b.lv||1)*(pop>200?1:.3);if(s&&s.trade)trade+=s.trade*(ij>0?Math.min(2,.5+ij/400):.3);}
   // hotels lift every landmark's takings; a festival brings crowds
   const PKCAP={parklot:1,parkgar:3,parkug:2.5,parkbig:4,parkride:2,parktruck:1},nLot=rs.reduce((n,t)=>n+(!t.b.uc&&PKCAP[t.b.kind]||0),0),nTx=rs.filter(t=>t.b.kind==='taxi'&&!t.b.uc).length,nHt=rs.filter(t=>t.b.kind==='hotel'&&!t.b.uc).length,pf=G.parkFee??2,ev=G.ev&&G.day<G.ev.d1?G.ev.k:null;
@@ -5594,13 +5636,13 @@ function tick(){if(G&&G.mode==='career'&&!G.landTip&&stats.pop>=300&&ownedCount(
   stats.dC=clamp(stats.dC-(pol('nopark')?4:0)+Math.min(10,nLot*1.5)-Math.max(0,pf-4)*Math.min(10,nLot)*.6,-100,100);
   tour+=trade;stats.trade=trade;
   // goods: shops need goods from local industry (or imported over the highway, at a cost); short supply cuts shop income
-  {const need=rs.filter(t=>t.b.zone==='C'&&!t.b.off).length*6,made=ij*LM.fillI*.9+(exitsCache.length?need*.6:0);stats.goods=need?clamp(made/need,0,1.5):1;if(stats.goods<1)shopInc*=.55+.45*stats.goods;}
+  {const EC=econ(rs,LM);stats.econ=EC;stats.goods=EC.goods;if(stats.goods<1)shopInc*=.55+.45*stats.goods;}
   // age groups: a young city ages over the years; seniors need elder care
   {const yr=G.day/360;stats.ages={k:.24-Math.min(.06,yr*.004),s:Math.min(.24,.07+yr*.011)};stats.ages.a=1-stats.ages.k-stats.ages.s;}
   const polCost=Object.keys(POLICY).filter(k=>pol(k)).reduce((a,k)=>a+POLICY[k].c*pop/1000,0)+distPolCost(pop);up+=polCost;
   // winter heating: power stations burn more; loan repayments are a monthly cost too
   const heatCost=winterNow()?rs.filter(t=>t.b.kind&&SERV[t.b.kind].cov==='power').reduce((a,t)=>a+svcUpkeep(t.b)*.2,0):0,loanCost=(G.loans||[]).reduce((a,l)=>a+Math.min(l.left,l.pay),0);up+=heatCost+loanCost;
-  const resTax=3.33*(LM.E.reduce((a,e,i)=>a+e*WAGE[i],0)+.3*LM.U)*(pop/Math.max(1,pop)),inc=(resTax+(cj*LM.fillC+ij*LM.fillI)*1.4+lp*3.3)*G.tax/10+/* (residents pay tax on their wages: more for the better-educated, little when out of work; businesses on the jobs they fill) */(pol('transit')||ev==='strike'?0:riders*0.32)+shopInc+tour+parkInc+taxiInc+(UTIL.fee||0);/* (electricity and water bills) */
+  const resTax=3.33*(LM.E.reduce((a,e,i)=>a+e*WAGE[i],0)+.3*LM.U)*(pop/Math.max(1,pop)),inc=(resTax+(cj*LM.fillC+ij*LM.fillI*(stats.econ?clamp(.6+stats.econ.profit,.5,1.2):1))*1.4+lp*3.3)*G.tax/10+/* (residents pay tax on their wages: more for the better-educated, little when out of work; businesses on the jobs they fill) */(pol('transit')||ev==='strike'?0:riders*0.32)+shopInc+tour+parkInc+taxiInc+(UTIL.fee||0);/* (electricity and water bills) */
   {const tf=G.tax/10,upBy={};if(heatCost)upBy['Heating (winter)']=heatCost;if(loanCost)upBy['Loan repayment']=loanCost;for(const t of rs)if(t.b.kind){const s=SERV[t.b.kind],c=s.cat==='tr'?'Transit':s.special?'Landmarks':(COVN[s.cov]||'Other');upBy[c]=(upBy[c]||0)+svcUpkeep(t.b);}
     let rc=0,cv={elder:0,power:0,water:0,sewer:0,net:0,police:0,fire:0,health:0,death:0,garb:0,post:0,edu:0,park:0,transit:0,poll:0},nR=0,nC=0,nI=0;
     for(const t of rs){const b=t.b;if(!b.zone)continue;if(b.zone==='R'){nR++;const c=cap(b),v=cov[key(t)];rc+=c;for(const k in cv)if(v[k])cv[k]+=c;}else if(b.zone==='C')nC++;else nI++;}
@@ -5628,7 +5670,8 @@ function tick(){if(G&&G.mode==='career'&&!G.landTip&&stats.pop>=300&&ownedCount(
   }
   // upgrades
   for(const t of rs){const b=t.b;if(!b)continue;if(b.zone&&b.zone!=='I'&&pol('hirise',t)&&b.level>=1&&!b.spec)continue;const dz=b.lux?stats.dL:stats['d'+b.zone];if(b.zone&&!b.custom&&!b.uc&&b.level<3&&b.hap>62+b.level*6&&Math.random()<0.015*bst&&dz>-20)upgradeZoned(t,dz);}
-  let resInc=0;const resBy={};for(const t of rs){const b=t.b;if(!b)continue;if(b.zone==='I'&&b.spec&&!b.uc){const v=cap(b)*RES_INC[b.spec];resInc+=v;resBy[b.spec]=(resBy[b.spec]||0)+v;}}stats.resInc=resInc;stats.resBy=resBy;stats.inc+=resInc;if(!FREE())G.money+=resInc/30;
+  // trade tax on exports: raw materials by kind, and goods and office services
+  const EC=stats.econ||{expTax:0,expBy:{}},resBy={...EC.expBy},resInc=EC.expTax||0;stats.expGoods=Math.max(0,resInc-Object.values(resBy).reduce((a,x)=>a+x,0));stats.resInc=resInc;stats.resBy=resBy;stats.inc+=resInc;if(!FREE())G.money+=resInc/30;
   G.day++;Disaster.day();cityEvents();snowDay();loanDay();feedDay();scnDay();
   if(G.day%3===0){const h=G.hist||(G.hist={m:[],p:[],h:[],n:[]});h.m.push(Math.round(G.money));h.p.push(stats.pop);h.h.push(stats.hap);h.n.push(Math.round(inc-up));for(const k in h)if(h[k].length>120)h[k].shift();}
   if(G.day%30===0){const L=G.histL||(G.histL={m:[],p:[],h:[],n:[]});L.m.push(Math.round(G.money));L.p.push(stats.pop);L.h.push(stats.hap);L.n.push(Math.round(inc-up));for(const k in L)if(L[k].length>360)L[k].shift();}
@@ -9459,7 +9502,8 @@ function renderSheet(){
   sheet.classList.remove('designer');
   if(isZ){{const L=stats.lab,pc=x=>Math.round(x*100)+'%';
       if(b.zone==='R'&&b.ed)h+=`<p style="margin:4px 0">Education: ${EDU_N.map((n,i)=>b.ed[i]>.005?`${n.toLowerCase()} <b>${pc(b.ed[i])}</b>`:'').filter(Boolean).join(' · ')}${L?` · out of work: <b>${pc(b.ed.reduce((a,e,i)=>a+e*L.uR[i],0))}</b>`:''}</p>`;
-      else if(b.zone!=='R'&&L){const m=jobMix(b),c=cap(b),f=m.reduce((a,x,i)=>a+x*L.fr[i],0),short=EDU_N.filter((n,i)=>m[i]>.05&&L.fr[i]<.85);h+=`<p style="margin:4px 0">${Math.round(c).toLocaleString()} jobs: ${EDU_N.map((n,i)=>m[i]>.005?`${n.toLowerCase()} ${pc(m[i])}`:'').filter(Boolean).join(' · ')} · filled <b style="color:${f<.85?'var(--bad)':'inherit'}">${pc(f)}</b>${short.length?' (short of '+short.join(', ').toLowerCase()+' workers)':''}</p>`;}}
+      if(b.zone==='I'&&stats.econ){const E=stats.econ,r=E.rf.get(t);if(b.spec&&RAW_OF[b.spec])h+=`<p style="margin:4px 0">Produces <b>${RES[RAW_OF[b.spec]][0].toLowerCase()}</b> for the city's factories; the rest is exported${E.conn?'':' (no outside connection: it can\'t be sold)'}.</p>`;else if(r){const ins=Object.keys(RECIPE[r.k][1]).map(x=>RES[x][0].toLowerCase()).join(' and ');h+=`<p style="margin:4px 0">Makes <b>${RES[r.o][0].toLowerCase()}</b> from ${ins} · ${Math.round((1-r.imp)*100)}% of inputs from the city, ${Math.round(r.imp*100)}% imported · working at <b style="color:${r.f<.9?'var(--bad)':'inherit'}">${Math.round(r.f*100)}%</b>${r.f<.9?' (short of inputs)':''} · profit <b style="color:${r.prof<.15?'var(--bad)':'inherit'}">${Math.round(r.prof*100)}%</b></p>`;}else if(indKind(b)==='logi')h+=`<p style="margin:4px 0">Warehouse and distribution centre: stores goods and cuts the transport cost of the city's imports and exports.</p>`;}
+      if(b.zone!=='R'&&L){const m=jobMix(b),c=cap(b),f=m.reduce((a,x,i)=>a+x*L.fr[i],0),short=EDU_N.filter((n,i)=>m[i]>.05&&L.fr[i]<.85);h+=`<p style="margin:4px 0">${Math.round(c).toLocaleString()} jobs: ${EDU_N.map((n,i)=>m[i]>.005?`${n.toLowerCase()} ${pc(m[i])}`:'').filter(Boolean).join(' · ')} · filled <b style="color:${f<.85?'var(--bad)':'inherit'}">${pc(f)}</b>${short.length?' (short of '+short.join(', ').toLowerCase()+' workers)':''}</p>`;}}
     h+=`<p><button class="on" id="eDes" style="width:100%;font-weight:700">Customize building</button></p>`;
     h+=`<label for="eFl">Floors: <b id="eFlV">${b.floors}</b></label><input type="range" id="eFl" min="1" max="${b.zone==='I'?6:45}" value="${b.floors}">`;
     h+=`<label>Footprint</label><div class="chips">${[['Small',.55],['Medium',.72],['Large',.92]].map(([n,f])=>`<button data-fp="${f}" class="${Math.abs(b.fp-f)<.09?'on':''}">${n}</button>`).join('')}</div>`;
@@ -11145,7 +11189,7 @@ function spark(arr,col,fmtF){const a=(arr||[]).slice(histAll?-360:-60);if(a.leng
   return`<svg class="spk" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}L${W} ${H}L0 ${H}Z" fill="${col}" opacity=".18"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="spkl"><span>Low ${fmtF(mn)}</span><span>Now ${fmtF(a[a.length-1])}</span><span>High ${fmtF(mx)}</span></div>`;}
 const bar=(lbl,v,col,txt)=>`<div class="pbar"><span>${lbl}</span><i><b style="width:${clamp(v,0,100)}%;background:${col}"></b></i><em>${txt??v+'%'}</em></div>`;
 function renderPop(){const el=$('stpop'),br=stats.br||{upBy:{},cv:{}},h=histAll&&G.histL&&G.histL.p.length>=2?G.histL:(G.hist||{});el.onclick=e=>{if(e.target.closest&&e.target.closest('.htog')){histAll=!histAll;renderPop();}};let html='';
-  if(popK==='money'){const net=stats.inc-stats.exp,rows=[['Residential tax',br.incR],['Commercial tax',br.incC],['Industrial tax',br.incI],['Transit fares',br.incT],['Terminal shops',br.incS],['Tourism',br.incTour],['Electricity and water bills',br.incU],['Parking fees',br.incP],['Taxi fares',br.incX],...Object.entries(stats.resBy||{}).map(([k,v])=>[RESN[k][0]+' exports',v])].filter(r=>r[1]>.5);
+  if(popK==='money'){const net=stats.inc-stats.exp,rows=[['Residential tax',br.incR],['Commercial tax',br.incC],['Industrial tax',br.incI],['Transit fares',br.incT],['Terminal shops',br.incS],['Tourism',br.incTour],['Electricity and water bills',br.incU],['Parking fees',br.incP],['Taxi fares',br.incX],...Object.entries(stats.resBy||{}).filter(([k])=>RESN[k]).map(([k,v])=>[RESN[k][0]+' exports',v]),['Goods and services exports',stats.expGoods||0]].filter(r=>r[1]>.5);
     const ex=Object.entries(br.upBy||{}).sort((a,b)=>b[1]-a[1]);
     html=`<h4>Finances</h4>${G.ev&&G.day<G.ev.d1?`<div class="evb">${EVENTS[G.ev.k][0]} · ${G.ev.d1-G.day} days left</div>`:''}<div class="pbig">${FREE()?'Unlimited':fmt(G.money)}<small style="color:${net>=0?'var(--good)':'var(--bad)'}">${net>=0?'+':''}${fmt(net)} / month</small></div>
     <div class="pcols"><div><h5>Income</h5>${rows.length?rows.map(r=>`<p><span>${r[0]}</span><b>${fmt(r[1])}</b></p>`).join(''):'<p><span>No income yet</span></p>'}<p class="tot"><span>Total</span><b>${fmt(stats.inc)}</b></p></div>
@@ -11156,6 +11200,10 @@ function renderPop(){const el=$('stpop'),br=stats.br||{upBy:{},cv:{}},h=histAll&
     <div class="pcols"><div><h5>Work</h5><p><span>Workers</span><b>${workers.toLocaleString()}</b></p><p><span>Shop jobs</span><b>${stats.cj.toLocaleString()}</b></p><p><span>Factory jobs</span><b>${stats.ij.toLocaleString()}</b></p><p><span>Unemployment</span><b style="color:${un>15?'var(--bad)':''}">${un}%</b></p><p><span>Crime</span><b style="color:${(stats.crime||0)>20?'var(--bad)':''}">${stats.crime||0}%</b></p><p><span>Goods for shops</span><b style="color:${(stats.goods??1)<1?'var(--bad)':''}">${Math.round(Math.min(1,stats.goods??1)*100)}%</b></p></div>
     <div><h5>Buildings</h5><p><span>Homes</span><b>${br.nR||0}</b></p><p><span>Shops & offices</span><b>${br.nC||0}</b></p><p><span>Industry</span><b>${br.nI||0}</b></p><p><span>Daily riders</span><b>${(stats.riders||0).toLocaleString()}</b></p></div></div>
     <h5>Age groups</h5>${stats.ages?bar('Children',stats.ages.k*100*2,'#ffd23f',Math.round(stats.ages.k*100)+'%')+bar('Adults',stats.ages.a*100,'#7fc8ff',Math.round(stats.ages.a*100)+'%')+bar('Seniors',stats.ages.s*100*2,'#d6a4ff',Math.round(stats.ages.s*100)+'%'):''}<small class="phint">Seniors without an elder care home nearby are less happy.</small>
+    <h5>Production and trade</h5>${(()=>{const E=stats.econ;if(!E)return '<small class="phint">No data yet.</small>';const f=x=>{x*=30;return x<.5?'–':x<10?x.toFixed(1):Math.round(x).toLocaleString();};const ks=Object.keys(RES).filter(k=>E.P[k]>.001||E.U[k]>.001||E.S[k]>.001||E.I[k]>.001);
+      if(!ks.length)return '<small class="phint">Nothing is made or sold yet.</small>';
+      return `<table class="edt"><tr><th>a month</th><th>Made</th><th>Used</th><th>Sold</th><th>Imported</th><th>Exported</th></tr>${ks.map(k=>`<tr><td>${RES[k][0]}</td><td>${f(E.P[k])}</td><td>${f(E.U[k])}</td><td>${f(E.S[k])}</td><td style="color:${E.I[k]>E.P[k]&&E.I[k]*30>1?'var(--bad)':'inherit'}">${f(E.I[k])}</td><td>${f(E.X[k])}</td></tr>`).join('')}</table>
+      <small class="phint">${!E.conn?'<b>No outside connection</b>: nothing can be imported or exported; factories make only what local materials allow and the rest piles up. ':''}Industry profit <b style="color:${E.profit<.15?'var(--bad)':'inherit'}">${Math.round(E.profit*100)}%</b> · transport cost of trade ${Math.round(E.tc*100)}% (warehouses, a cargo port and a train station lower it) · imports cost companies ${fmt(E.impV)} a month. Specialised industry on resource land supplies factories so they need fewer imports.</small>`;})()}
     <h5>Education and jobs</h5>${(()=>{const L=stats.lab;if(!L||!L.workers)return '<small class="phint">No workers yet.</small>';const f=x=>Math.round(x).toLocaleString();
       return `<table class="edt"><tr><th></th><th>Workers</th><th>Jobs</th><th>Filled</th><th>Out of work</th></tr>${EDU_N.map((n,i)=>`<tr><td>${n}</td><td>${f(L.W[i])}</td><td>${f(L.J[i])}</td><td style="color:${L.fr[i]<.85?'var(--bad)':'inherit'}">${Math.round(L.fr[i]*100)}%</td><td style="color:${L.uR[i]>.1?'var(--bad)':'inherit'}">${f(L.left[i])}</td></tr>`).join('')}</table>
       <small class="phint">${L.U/Math.max(1,L.workers)>.08?'<b>'+Math.round(L.U/L.workers*100)+'% are out of work</b>: zone more shops, offices or industry. ':''}${L.fr.slice(2).some((x,i)=>x<.85&&L.J[i+2]>20)?'<b>Jobs for educated people stay empty</b>: build high schools, colleges and universities where people live. ':''}${L.over.reduce((a,x)=>a+x,0)>L.workers*.1?Math.round(L.over.reduce((a,x)=>a+x,0)).toLocaleString()+' people work below their education. ':''}Jobs are filled by people of that level first, then by better-educated ones.</small>`;})()}
