@@ -348,7 +348,7 @@ a.btnlink{display:inline-flex;align-items:center;justify-content:center;min-heig
     <button id="mCareer">Career<small>Start small, grow to unlock services and transit</small></button>
     <button id="mScn">Scenarios<small>A map, a budget and a goal against the clock</small></button>
     <div class="mlab">Options</div>
-    <div class="mopts"><button id="mMap">Map</button><button id="mGfx">Graphics: High<small>Ultra for gaming PCs · High or Low for older ones</small></button></div>
+    <div class="mopts"><button id="mImp">Import a city<small>Open a .mbcity file</small></button><button id="mMap">Map</button><button id="mGfx">Graphics: High<small>Ultra for gaming PCs · High or Low for older ones</small></button></div>
     <button id="mExit" style="display:none">Exit<small>Close Metro Builder (your city is saved)</small></button>
     <div class="mboot"><i></i>Loading the city engine…</div>
   </div>
@@ -10255,6 +10255,7 @@ function openSettings(){sheet.dataset.k='';sheet.classList.add('settings');
   </div><div class="sg" data-g="controls"><label>Confirm before building</label><div class="seg"><button id="cfT" class="${confirmMode==='touch'?'on':''}">Touch only</button><button id="cfA" class="${confirmMode==='always'?'on':''}">Always</button><button id="cfN" class="${confirmMode==='never'?'on':''}">Never</button></div><small style="color:var(--mute)">Shows ✓ and ✕ after you drag a road, zone or building, so zooming never builds by accident.</small>
   <label>Camera and display</label><div class="chips"><button id="edgeT" class="${edgeM.on?'on':''}">Edge scrolling</button><button id="fpsT" class="${fpsOn?'on':''}">Show FPS</button><button id="ugT" class="${ugManual?'on':''}">Underground view (U)</button></div><small style="color:var(--mute)">Edge scrolling moves the camera when the mouse touches the screen edge. Show FPS puts the frame rate in the corner, so you can check how the game runs on your PC.</small>
   </div><div class="sg" data-g="saves"><label>Save slots</label><div class="slots">${[1,2,3].map(i=>{const m=slotInfo(i);return`<div class="chips" style="align-items:center"><span style="min-width:150px;font-size:12px">Slot ${i}: ${m?m:'<i style="color:var(--mute)">empty</i>'}</span><button data-ss="${i}">Save here</button>${m?`<button data-sl="${i}">Load</button>`:''}</div>`;}).join('')}</div><small style="color:var(--mute)">The game also saves itself every month and when you leave.</small>
+  <label>City file</label><div class="chips"><button id="cxE">Export city to a file</button><button id="cxI">Import a city from a file</button>${(()=>{try{return localStorage.getItem('metrob_bak')?'<button id="cxB">Back to the city before the import</button>':'';}catch(e){return '';}})()}</div><small style="color:var(--mute)">Export saves this city as a .mbcity file you can keep, move to another PC or send to someone. Import opens a city file; the city you have now is kept as a backup first.</small>
   <label>Credits</label><small style="color:var(--mute);display:block;line-height:1.5">3D models and textures: Kenney (CC0), Quaternius (CC0), Poly Haven (CC0), Cosmo and Rgsdev car models (CC0).<br>People: Low Poly People Pack by Ivan Yancharkin (CC BY-SA 4.0) · Fonts: Nunito and Barlow Semi Condensed (SIL Open Font License 1.1), posed for the game.<br>Music and sounds: made for Metro Builder.</small>
   <label>Achievements (${(G&&G.ach||[]).length} of ${ACH.length})</label><div class="kv" style="grid-template-columns:1fr 1fr">${ACH.map(([k,n,d])=>{const ok=G&&(G.ach||[]).includes(k);return`<div style="opacity:${ok?1:.45}"><b>${ok?'🏆':'🔒'} ${n}</b><small>${d}</small></div>`;}).join('')}</div>
   </div><div class="sg" data-g="controls"><label>Keys (click one, then press the new key)</label><div class="kv" style="grid-template-columns:1fr 1fr">${KACT.map(([d,n])=>{const k=KMAP[d]??d;return`<button data-kb="${d===' '?'sp':d}" style="text-align:left">${n}: <b>${kCapture===d?'press a key…':k?kName(k):'—'}</b></button>`;}).join('')}</div><div class="chips"><button id="kbReset">Reset controls</button></div><small style="color:var(--mute)">Arrow keys always move the camera too.</small>
@@ -10282,6 +10283,7 @@ function openSettings(){sheet.dataset.k='';sheet.classList.add('settings');
   $('sv').onclick=()=>{save();toast('Saved');};
   sheet.querySelectorAll('[data-kb]').forEach(b2=>b2.onclick=()=>{kCapture=b2.dataset.kb==='sp'?' ':b2.dataset.kb;b2.querySelector('b').textContent='press a key…';});$('kbReset').onclick=()=>{KMAP={};try{localStorage.removeItem('metrob_keys');}catch(e){}openSettings();toast('Controls reset');};
   sheet.querySelectorAll('[data-ss]').forEach(b2=>b2.onclick=()=>{save();try{const d=localStorage.getItem('metrob');localStorage.setItem('metrob_slot'+b2.dataset.ss,d);localStorage.setItem('metrob_slotm'+b2.dataset.ss,JSON.stringify({t:Date.now(),pop:stats.pop||0,mode:G.mode,day:G.day}));toast('Saved to slot '+b2.dataset.ss);}catch(e){toast('Not enough storage for another save slot');}openSettings();});
+  $('cxE').onclick=cityExport;$('cxI').onclick=cityImport;if($('cxB'))$('cxB').onclick=()=>{try{const b=localStorage.getItem('metrob_bak');if(!b)return;const cur=localStorage.getItem('metrob');localStorage.setItem('metrob',b);if(cur)localStorage.setItem('metrob_bak',cur);}catch(e){return;}sheet.classList.remove('open');ovI=0;updateOverlay();start(null);toast('Back to your previous city (the imported one is now the backup)',5000);};
   sheet.querySelectorAll('[data-sl]').forEach(b2=>b2.onclick=()=>{try{const d=localStorage.getItem('metrob_slot'+b2.dataset.sl);if(!d)return;localStorage.setItem('metrob',d);sheet.classList.remove('open');endTutSilently();ovI=0;updateOverlay();start();toast('Loaded slot '+b2.dataset.sl);}catch(e){toast('Could not load that slot');}});$('ng').onclick=()=>{save();sheet.classList.remove('open');endTutSilently();ovI=0;updateOverlay();showMenu();};
 }
 
@@ -11680,6 +11682,19 @@ function openMaps(){const card=document.querySelector('#menu .mcard');let el=$('
   $('mScn').after(d);$('mapBack').onclick=()=>openMaps();fitMenu();d.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{MAPT=b.dataset.map;try{localStorage.setItem('metrob_map',MAPT);}catch(e){}d.remove();card.classList.remove('scnmode');mapPicker();fitMenu();});}
 mapPicker();
 $('mSand').onclick=()=>sbSetup();$('mCareer').onclick=()=>start('career');$('mScn').onclick=()=>openScn();$('mCont').onclick=()=>start(null);
+// ---------- city files: export the saved city to a file, import one (the current city is backed up first) ----------
+function cityExport(){if(G)save();let d=null;try{d=localStorage.getItem('metrob');}catch(e){}if(!d){toast('There is no saved city to export yet');return;}
+  let j;try{j=JSON.parse(d);}catch(e){toast('The saved city could not be read');return;}
+  const out=JSON.stringify({format:'metro-builder-city',v:1,saved:new Date().toISOString(),pop:stats.pop||0,city:j});
+  const day=j.day||0,M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],nm=`MetroBuilder ${j.mode==='sandbox'?'Sandbox':j.mode==='career'?'Career':'City'} ${M[Math.floor(day/30)%12]} Y${Math.floor(day/360)+1} ${(stats.pop||0)}people.mbcity`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'application/json'}));a.download=nm;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},4000);toast('City exported: '+nm,5000);}
+function cityImport(){const inp=document.createElement('input');inp.type='file';inp.accept='.mbcity,.json,application/json';
+  inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{let j;try{j=JSON.parse(r.result);}catch(e){toast('That file is not a Metro Builder city');return;}
+      const c=j&&j.format==='metro-builder-city'?j.city:j;if(!c||!Array.isArray(c.tiles)||!c.tiles.length||!c.mode){toast('That file is not a Metro Builder city');return;}
+      try{if(G)save();const cur=localStorage.getItem('metrob');if(cur)localStorage.setItem('metrob_bak',cur);localStorage.setItem('metrob',JSON.stringify(c));}catch(e){toast('Not enough storage to open that city');return;}
+      sheet.classList.remove('open');if(typeof endTutSilently==='function')endTutSilently();ovI=0;updateOverlay();start(null);toast('City imported: '+f.name+(localStorage.getItem('metrob_bak')?' · your previous city was kept as a backup (Settings › Saves)':''),6000);};
+    r.readAsText(f);};document.body.appendChild(inp);inp.click();setTimeout(()=>inp.remove(),60000);}
+$('mImp').onclick=cityImport;
 let hiGfx=true;$('mGfx').onclick=()=>{gfxQ={ultra:'high',high:'low',low:'ultra'}[gfxQ];try{localStorage.setItem('metrob_gfx',gfxQ);}catch(e){}applyGfx();};
 
 /* ---------- cinematic post-processing (Ultra) ----------
