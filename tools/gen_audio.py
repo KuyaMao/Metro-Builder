@@ -258,6 +258,8 @@ if __name__ == '__main__':
         ('mus_skyline', 92, 'F maj', [(0, [0, 4, 7, 14]), (7, [0, 4, 7, 11]), (9, [0, 3, 7, 10]), (5, [0, 4, 7, 14])], 52, pluck, 'pop', piano, 12, 2, .0, 0),
         ('mus_citylights', 78, 'Eb maj', [(0, [0, 4, 7, 11, 14]), (5, [0, 3, 7, 10]), (10, [0, 4, 7, 10]), (3, [0, 4, 7, 11])], 48, epiano, 'brush', epiano, 12, 3, .18, .6),
         ('mus_breeze', 112, 'G maj', [(0, [0, 4, 7]), (5, [0, 4, 7]), (9, [0, 3, 7]), (7, [0, 4, 7, 10])], 56, marimba, 'brush', pluck, 12, 4, .12, 0),
+        ('mus_monsoon', 72, 'A min', [(0, [0, 3, 7, 10]), (8, [0, 4, 7, 11]), (3, [0, 4, 7, 11]), (10, [0, 4, 7, 9])], 44, epiano, 'brush', piano, 12, 5, .1, .4),
+        ('mus_jeepney', 120, 'D maj', [(0, [0, 4, 7]), (7, [0, 4, 7]), (9, [0, 3, 7]), (5, [0, 4, 7, 11])], 60, pluck, 'pop', marimba, 12, 6, .0, 0),
     ]
     files = {}
     # --only a,b : remake just those sounds and keep every other file as it is (the pack is rebuilt from all of them)
