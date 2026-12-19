@@ -14,6 +14,12 @@ jobs:
         with: { node-version: '20' }
       - name: Assemble game (offline, three.js inlined)
         run: python tools/build_game.py
+      - name: Stamp the build number into the game and the installer
+        shell: bash
+        run: |
+          sed -i "s/__MB_BUILD__/${{ github.run_number }}/g" windows/app/index.html MetroBuilder-PC.html
+          grep -q "MB_BUILD='${{ github.run_number }}'" windows/app/index.html
+          cd windows && npm pkg set version=1.0.${{ github.run_number }}
       - name: Check the Spotify helper (Windows media session)
         shell: powershell
         run: |

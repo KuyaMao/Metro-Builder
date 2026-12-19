@@ -2,7 +2,7 @@
   "name": "metro-builder",
   "productName": "Metro Builder",
   "version": "1.0.0",
-  "description": "Metro Builder \u2013 3D city builder",
+  "description": "Metro Builder – 3D city builder",
   "main": "main.js",
   "author": "KuyaMao",
   "license": "UNLICENSED",
@@ -19,7 +19,8 @@
       "smtc.ps1",
       "spotifyApi.js",
       "spPlayer.js",
-      "app/**"
+      "app/**",
+      "build/icon.png"
     ],
     "win": {
       "target": [
@@ -35,7 +36,8 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.png"
     },
     "portable": {
       "requestExecutionLevel": "user",

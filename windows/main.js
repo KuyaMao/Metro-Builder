@@ -114,7 +114,7 @@ app.commandLine.appendSwitch('enable-gpu-rasterization');
 function createWindow() {
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 1024, minHeight: 640,
-    backgroundColor: '#0f2a30', title: 'Metro Builder', show: false, autoHideMenuBar: true,
+    backgroundColor: '#0f2a30', title: 'Metro Builder', show: false, autoHideMenuBar: true, icon: path.join(__dirname, 'build', 'icon.png'),
     fullscreen: true,
     webPreferences: { backgroundThrottling: false, spellcheck: false, contextIsolation: true, v8CacheOptions: 'bypassHeatCheck', preload: path.join(__dirname, 'preload.js') }
   });
@@ -128,6 +128,8 @@ function createWindow() {
   });
   // links open nothing inside the game window; Spotify links (from the radio) go to the Spotify app, or the browser without it
   win.webContents.setWindowOpenHandler(({ url }) => {
+    // the game's own release page (update notice) opens in the browser
+    if (/^https:\/\/github\.com\/KuyaMao\/Metro-Builder\/releases(\/|$)/.test(url)) { shell.openExternal(url).catch(() => {}); return { action: 'deny' }; }
     if (/^spotify:(playlist|album|track|artist|show|episode):[A-Za-z0-9]+$/.test(url) || /^https:\/\/(open|accounts)\.spotify\.com\//.test(url)) shell.openExternal(url).catch(() => { const m = url.match(/^spotify:(\w+):(\w+)$/); if (m) shell.openExternal('https://open.spotify.com/' + m[1] + '/' + m[2]).catch(() => {}); });
     return { action: 'deny' };
   });

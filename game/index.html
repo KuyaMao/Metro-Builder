@@ -40,6 +40,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 #ovMenu .od{width:12px;height:12px;border-radius:50%;flex:none}#ovMenu .ok2{font-size:11px;color:var(--mute);margin-left:auto}
 #legend{position:fixed;left:8px;top:calc(96px + env(safe-area-inset-top));background:var(--panel);border-radius:10px;padding:6px 10px;font-size:13px;z-index:4;display:none;max-width:60vw}
 #legend.show{display:block}#legend b{display:block;font-size:15px}#legend span{display:inline-flex;align-items:center;gap:4px;margin-right:8px}#legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+#upd{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:60;background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:8px 12px;display:flex;gap:12px;align-items:center;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.35)}#upd a{color:var(--acc);font-weight:700}#upd button{background:none;border:0;color:inherit;font-size:18px;cursor:pointer}
+#mVer{position:absolute;right:12px;bottom:8px;font-size:11px;opacity:.6}
 #adv{position:fixed;left:8px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:360px;background:var(--panel);border:1px solid var(--acc);border-radius:14px;padding:10px 12px;z-index:8;display:none;box-shadow:0 8px 24px rgba(0,0,0,.35)}#adv.show{display:block}#adv p{margin:4px 0 8px;font-size:13px;line-height:1.35}#adv .trow{display:flex;gap:8px;justify-content:flex-end}
 #tut{position:fixed;left:8px;right:62px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:440px;margin:0 auto;background:#103a40;border:1px solid var(--acc);border-radius:14px;padding:12px 14px;z-index:8;display:none;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 #tut.show{display:block}#tut b{font-size:18px;display:block}#tut p{margin:4px 0 8px;color:#d8e6e4}.tstep{font-size:12px;color:var(--acc)}.trow{display:flex;gap:8px;justify-content:flex-end}
@@ -350,6 +352,7 @@ a.btnlink{display:inline-flex;align-items:center;justify-content:center;min-heig
     <button id="mCareer">Career<small>Start small, grow to unlock services and transit</small></button>
     <button id="mScn">Scenarios<small>A map, a budget and a goal against the clock</small></button>
     <div class="mlab">Options</div>
+    <div id="mVer"></div>
     <div class="mopts"><button id="mImp">Import a city<small>Open a .mbcity file</small></button><button id="mMap">Map</button><button id="mGfx">Graphics: High<small>Ultra for gaming PCs · High or Low for older ones</small></button></div>
     <button id="mExit" style="display:none">Exit<small>Close Metro Builder (your city is saved)</small></button>
     <div class="mboot"><i></i>Loading the city engine…</div>
@@ -443,6 +446,15 @@ try{const d=localStorage.getItem('metrob');if(d){const j=JSON.parse(d),M=['Jan',
 <script src="texpack.js"></script>
 <script src="modelpack.js"></script>
 <script>
+// ---- version and error log (kept even if the game itself fails to start) ----
+// the release workflow writes the build number here; a copy run from the source says "Development build"
+const MB_BUILD='__MB_BUILD__',MB_VER=/^\d+$/.test(MB_BUILD)?'Build '+MB_BUILD:'Development build';
+const ERRLOG=(()=>{try{return JSON.parse(localStorage.getItem('metrob_errlog')||'[]').slice(-20);}catch(e){return[];}})();let ERR_TOLD=false;
+function logErr(m,st){m=String(m||'');if(/ResizeObserver|Script error\.?$/.test(m))return;ERRLOG.push({t:new Date().toISOString(),b:MB_BUILD,m:m.slice(0,300),s:String(st||'').slice(0,1500)});while(ERRLOG.length>30)ERRLOG.shift();
+  try{localStorage.setItem('metrob_errlog',JSON.stringify(ERRLOG));}catch(e){}
+  if(!ERR_TOLD&&window.MBtoast){ERR_TOLD=true;setTimeout(()=>{try{window.MBtoast('Something went wrong in the game. Settings › About › “Save error report” makes a file you can send to the developer.',8000);}catch(e){}},50);}}
+addEventListener('error',e=>{if(e.message)logErr(e.message,e.error&&e.error.stack||(e.filename+':'+e.lineno));});
+addEventListener('unhandledrejection',e=>{const r=e.reason;logErr('Promise: '+(r&&r.message||r),r&&r.stack);});
 {
 const N = 384, FLOOR = 0.13;
 // the hand-drawn layouts (city maps, the outside links' bends, the landscape noise) were drawn for a 288-tile map; on the larger
@@ -10451,6 +10463,7 @@ function openSettings(){sheet.dataset.k='';sheet.classList.add('settings');
   <label>Camera and display</label><div class="chips"><button id="edgeT" class="${edgeM.on?'on':''}">Edge scrolling</button><button id="fpsT" class="${fpsOn?'on':''}">Show FPS</button><button id="ugT" class="${ugManual?'on':''}">Underground view (U)</button></div><small style="color:var(--mute)">Edge scrolling moves the camera when the mouse touches the screen edge. Show FPS puts the frame rate in the corner, so you can check how the game runs on your PC.</small>
   </div><div class="sg" data-g="saves"><label>Save slots</label><div class="slots">${[1,2,3].map(i=>{const m=slotInfo(i);return`<div class="chips" style="align-items:center"><span style="min-width:150px;font-size:12px">Slot ${i}: ${m?m:'<i style="color:var(--mute)">empty</i>'}</span><button data-ss="${i}">Save here</button>${m?`<button data-sl="${i}">Load</button>`:''}</div>`;}).join('')}</div><small style="color:var(--mute)">The game also saves itself every month and when you leave.</small>
   <label>City file</label><div class="chips"><button id="cxE">Export city to a file</button><button id="cxI">Import a city from a file</button>${(()=>{try{return localStorage.getItem('metrob_bak')?'<button id="cxB">Back to the city before the import</button>':'';}catch(e){return '';}})()}</div><small style="color:var(--mute)">Export saves this city as a .mbcity file you can keep, move to another PC or send to someone. Import opens a city file; the city you have now is kept as a backup first.</small>
+  <label>About</label><small style="color:var(--mute);display:block">Metro Builder · ${MB_VER}</small><div class="chips"><button id="upNow">Check for updates</button><button id="upAuto" class="${updAuto()?'on':''}">Check automatically: ${updAuto()?'on':'off'}</button><button id="errRep">Save error report${ERRLOG.length?' ('+ERRLOG.length+')':''}</button></div><small style="color:var(--mute)">The update check asks GitHub (where the game is downloaded) for the newest build; nothing else is sent. The error report is a text file with the game version, your graphics chip and recent errors, to send to the developer. It contains no personal data.</small>
   <label>Credits</label><small style="color:var(--mute);display:block;line-height:1.5">3D models and textures: Kenney (CC0), Quaternius (CC0), Poly Haven (CC0), Cosmo and Rgsdev car models (CC0).<br>People: Low Poly People Pack by Ivan Yancharkin (CC BY-SA 4.0) · Fonts: Nunito and Barlow Semi Condensed (SIL Open Font License 1.1), posed for the game.<br>Music and sounds: made for Metro Builder.</small>
   <label>Achievements (${(G&&G.ach||[]).length} of ${ACH.length})</label><div class="kv" style="grid-template-columns:1fr 1fr">${ACH.map(([k,n,d])=>{const ok=G&&(G.ach||[]).includes(k);return`<div style="opacity:${ok?1:.45}"><b>${ok?'🏆':'🔒'} ${n}</b><small>${d}</small></div>`;}).join('')}</div>
   </div><div class="sg" data-g="controls"><label>Keys (click one, then press the new key)</label><div class="kv" style="grid-template-columns:1fr 1fr">${KACT.map(([d,n])=>{const k=KMAP[d]??d;return`<button data-kb="${d===' '?'sp':d}" style="text-align:left">${n}: <b>${kCapture===d?'press a key…':k?kName(k):'—'}</b></button>`;}).join('')}</div><div class="chips"><button id="kbReset">Reset controls</button></div><small style="color:var(--mute)">Arrow keys always move the camera too.</small>
@@ -10478,6 +10491,7 @@ function openSettings(){sheet.dataset.k='';sheet.classList.add('settings');
   $('sv').onclick=()=>{save();toast('Saved');};
   sheet.querySelectorAll('[data-kb]').forEach(b2=>b2.onclick=()=>{kCapture=b2.dataset.kb==='sp'?' ':b2.dataset.kb;b2.querySelector('b').textContent='press a key…';});$('kbReset').onclick=()=>{KMAP={};try{localStorage.removeItem('metrob_keys');}catch(e){}openSettings();toast('Controls reset');};
   sheet.querySelectorAll('[data-ss]').forEach(b2=>b2.onclick=()=>{save();try{const d=localStorage.getItem('metrob');localStorage.setItem('metrob_slot'+b2.dataset.ss,d);localStorage.setItem('metrob_slotm'+b2.dataset.ss,JSON.stringify({t:Date.now(),pop:stats.pop||0,mode:G.mode,day:G.day}));toast('Saved to slot '+b2.dataset.ss);}catch(e){toast('Not enough storage for another save slot');}openSettings();});
+  $('upNow').onclick=()=>updCheck(true);$('upAuto').onclick=()=>{try{localStorage.setItem('metrob_upd',updAuto()?'0':'1');}catch(e){}openSet();};$('errRep').onclick=errReport;
   $('cxE').onclick=cityExport;$('cxI').onclick=cityImport;if($('cxB'))$('cxB').onclick=()=>{try{const b=localStorage.getItem('metrob_bak');if(!b)return;const cur=localStorage.getItem('metrob');localStorage.setItem('metrob',b);if(cur)localStorage.setItem('metrob_bak',cur);}catch(e){return;}sheet.classList.remove('open');ovI=0;updateOverlay();start(null);toast('Back to your previous city (the imported one is now the backup)',5000);};
   sheet.querySelectorAll('[data-sl]').forEach(b2=>b2.onclick=()=>{try{const d=localStorage.getItem('metrob_slot'+b2.dataset.sl);if(!d)return;localStorage.setItem('metrob',d);sheet.classList.remove('open');endTutSilently();ovI=0;updateOverlay();start();toast('Loaded slot '+b2.dataset.sl);}catch(e){toast('Could not load that slot');}});$('ng').onclick=()=>{save();sheet.classList.remove('open');endTutSilently();ovI=0;updateOverlay();showMenu();};
 }
@@ -11496,7 +11510,24 @@ function hidePop(){popK=null;popPin=false;$('stpop').classList.remove('show');}
   st.addEventListener('click',()=>{if(popK===k&&popPin)hidePop();else showPop(k,st,true);});});
 document.addEventListener('pointerdown',e=>{if(popPin&&!e.target.closest('#stpop')&&!e.target.closest('.stat.hov'))hidePop();},true);
 function clockStr(){const m=Math.floor(clock*1440),h=Math.floor(m/60)%24,mm=String(m%60).padStart(2,'0');return (h%12||12)+':'+mm+(h<12?' AM':' PM');}
-let toastT;function toast(m,ms=2200){const e=$('toast');e.style.top=($('top').offsetHeight+(OVL[ovI]?60:10))+'px';e.textContent=m;e.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('show'),ms);}
+// ---- update check: the newest release on GitHub; a banner with a download link when it is newer than this build ----
+const UPD_URL='https://github.com/KuyaMao/Metro-Builder/releases/latest';
+function updAuto(){try{return localStorage.getItem('metrob_upd')!=='0';}catch(e){return true;}}
+async function updCheck(manual){if(!/^\d+$/.test(MB_BUILD)){if(manual)toast('This is a development copy: the update check works in downloaded builds');return;}
+  try{const r=await fetch('https://api.github.com/repos/KuyaMao/Metro-Builder/releases/latest',{headers:{Accept:'application/vnd.github+json'}});if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json(),n=+(((j.tag_name||'').match(/build-(\d+)/)||[])[1]||0);try{localStorage.setItem('metrob_updT',String(Date.now()));}catch(e){}
+    if(n>+MB_BUILD)updShow(n,j.html_url||UPD_URL);else if(manual)toast('You have the newest build ('+MB_BUILD+')');}
+  catch(e){if(manual)toast('Could not reach GitHub to check for updates. Are you online?');}}
+function updShow(n,url){let e=$('upd');if(!e){e=document.createElement('div');e.id='upd';e.setAttribute('role','status');document.body.appendChild(e);}
+  e.innerHTML=`<span>Build ${n} is ready (you have ${MB_BUILD}).</span><a href="${/^https:\/\/github\.com\/KuyaMao\/Metro-Builder\/releases/.test(url)?url:UPD_URL}" target="_blank" rel="noopener">Download</a><button aria-label="Close">×</button>`;e.querySelector('button').onclick=()=>e.remove();}
+setTimeout(()=>{if(!updAuto())return;let last=0;try{last=+localStorage.getItem('metrob_updT')||0;}catch(e){}if(Date.now()-last>20*3600e3)updCheck(false);},4000);/* at most once a day */
+// ---- error report: a text file to send to the developer ----
+function errReport(){const L=['Metro Builder error report',MB_VER+' · '+new Date().toString(),'Browser: '+navigator.userAgent,'Screen: '+screen.width+'×'+screen.height+' @'+devicePixelRatio,'Graphics chip: '+(typeof GPU_NAME!=='undefined'?GPU_NAME:'?')+' · quality '+gfxQ,
+  'City: '+(G?(G.mode||'')+' · '+(stats.pop||0)+' people · '+roots().length+' buildings':'none open'),'',ERRLOG.length?'Recent errors (newest last):':'No errors recorded.'];
+  for(const x of ERRLOG)L.push('','['+x.t+'] build '+x.b+': '+x.m,x.s);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([L.join('\n')],{type:'text/plain'}));a.download='MetroBuilder-error-report-'+new Date().toISOString().slice(0,10)+'.txt';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);toast('Error report saved');}
+{const v=document.getElementById('mVer');if(v)v.textContent=MB_VER;}
+let toastT;window.MBtoast=(m,ms)=>toast(m,ms);function toast(m,ms=2200){const e=$('toast');e.style.top=($('top').offsetHeight+(OVL[ovI]?60:10))+'px';e.textContent=m;e.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('show'),ms);}
 
 /* ---------- curved roads ----------
    A curve joins two ordinary road tiles A and B with a cubic spline whose ends are aligned with the grid, so it meets
