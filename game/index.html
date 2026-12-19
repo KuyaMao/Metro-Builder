@@ -2898,11 +2898,16 @@ function tollParts(t,ns,X,Z,C,out){const D=(g,c)=>out.bdet.push([g,c]),B=(u0,u1,
   // the expressway's lanes (RT.h.lo: 2 each way); booth islands and their canopy posts stand only between lanes and at the edges,
   // never in a lane (they used to be laid out for 3 lanes, so posts stood where cars drive)
   const W=C+.04,LO=RT.h.lo,lanes=[-LO[1],-LO[0],LO[0],LO[1]],ISL=[-.465,-(LO[0]+LO[1])/2,0,(LO[0]+LO[1])/2,.465];
-  B(-W,W,-.09,.09,.17,.018,0xf2f2f2);B(-W,W,-.095,.095,.188,.006,0x1565c0);B(-W,W,-.1,-.094,.15,.03,0xffc107);B(-W,W,.094,.1,.15,.03,0xffc107);
-  for(const u of ISL){B(u-.018,u+.018,-.09,.09,.012,.012,0xd2cdc2);B(u-.012,u+.012,-.025,.025,.024,.05,0xeceff1);B(u-.012,u+.012,-.025,.025,.074,.003,0x90caf9,'glass');B(u-.004,u+.004,-.004,.004,.024,.146,0x9e9e9e);}
-  // electronic toll (like RFID/ETC lanes): no barrier arm; a plate-reading camera and its infrared lamp hang from the canopy over each lane
-  for(const u of lanes){B(u-.004,u+.004,-.004,.004,.15,.02,0x546e7a);B(u-.016,u+.016,-.02,.02,.13,.02,0x263238);B(u-.009,u+.009,.02,.024,.134,.012,0x0d0d0d,'glass');out.lit.push([new THREE.SphereGeometry(.004,6,4).translate(ns?X+u+.012:X+.024,.14,ns?Z+.024:Z+u+.012),0xff3d3d]);}
-  for(const u of lanes)out.lit.push([new THREE.SphereGeometry(.006,6,4).translate(ns?X+u:X+.098,.155,ns?Z+.098:Z+u),0x3ddc84]);}
+  // canopy underside 5.75 m up (H0): taller than any vehicle allowed on the road (4.3 m) with the cameras still 1 m above a trailer's roof
+  const H0=.23;B(-W,W,-.09,.09,H0,.018,0xf2f2f2);B(-W,W,-.095,.095,H0+.018,.006,0x1565c0);B(-W,W,-.1,-.094,H0-.006,.03,0xffc107);B(-W,W,.094,.1,H0-.006,.03,0xffc107);
+  for(const u of ISL){B(u-.018,u+.018,-.09,.09,.012,.012,0xd2cdc2);B(u-.012,u+.012,-.025,.025,.024,.05,0xeceff1);B(u-.012,u+.012,-.025,.025,.074,.003,0x90caf9,'glass');B(u-.004,u+.004,-.004,.004,.024,H0-.024,0x9e9e9e);}
+  // each lane: traffic drives on the right, so a lane's cars come from one side of the canopy (sg = that side). On that side: a
+  // plate-reading camera under the canopy looking at the oncoming car, and on the fascia a green "lane open" signal facing the drivers.
+  // (No red lamps: the cameras' infrared light is invisible, and no lane is closed.)
+  for(const u of lanes){const sg=(ns?u<0:u>0)?-1:1;
+    B(u-.004,u+.004,sg*.06-.004,sg*.06+.004,H0-.016,.016,0x546e7a);B(u-.014,u+.014,sg*.06-.016,sg*.06+.016,H0-.032,.016,0x263238);B(u-.008,u+.008,sg*.076,sg*.08,H0-.03,.012,0x0d0d0d,'glass');
+    B(u-.016,u+.016,sg*.1,sg*.106,H0-.002,.022,0x1b1f23);/* signal housing on the fascia */
+    const gx=ns?X+u:X+sg*.107,gz=ns?Z+sg*.107:Z+u;out.lit.push([(ns?new THREE.BoxGeometry(.016,.014,.002):new THREE.BoxGeometry(.002,.014,.016)).translate(gx,H0+.009,gz),0x3ddc84]);}}
 // high-voltage power line: lattice pylons about 30 m tall, one every 200 m on a straight run and at every end, bend and branch
 // (only on open land: over a road, railway or water the wires span on to the next pylon), three conductors and an earth wire
 // hanging in a catenary between pylons
