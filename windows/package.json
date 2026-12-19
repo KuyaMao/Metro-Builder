@@ -51,6 +51,15 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Metro Builder",
       "artifactName": "MetroBuilder-Setup.exe"
-    }
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/KuyaMao/Metro-Builder/releases/latest/download"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "6.3.9"
   }
 }

@@ -46,6 +46,8 @@ jobs:
           mkdir -p out
           cp windows/dist/MetroBuilder.exe out/
           cp windows/dist/MetroBuilder-Setup.exe out/
+          cp windows/dist/latest.yml out/ && grep -q 'MetroBuilder-Setup.exe' out/latest.yml
+          cp windows/dist/MetroBuilder-Setup.exe.blockmap out/ || true
           cp MetroBuilder-PC.html out/
           ls -la out
       - uses: actions/upload-artifact@v4
@@ -56,11 +58,13 @@ jobs:
           tag_name: build-${{ github.run_number }}-win
           name: Metro Builder for Windows (build ${{ github.run_number }})
           body: |
-            **MetroBuilder-Setup.exe** installs the game with a desktop shortcut (recommended). **MetroBuilder.exe** runs without installing.
+            **MetroBuilder-Setup.exe** installs the game with a desktop shortcut (recommended). From build 162 on, the installed game updates itself: it downloads new builds in the background and installs them when you close it. **MetroBuilder.exe** runs without installing.
             If Windows SmartScreen warns about an unknown app, choose **More info → Run anyway**.
             Laptops with two graphics chips (e.g. Intel HD + NVIDIA): Windows Settings → System → Display → Graphics → add Metro Builder (installed version) → **High performance**. In the game, Settings shows which chip is in use.
             **MetroBuilder-PC.html** is the same game as a single file you can open in Chrome or Edge.
           files: |
             out/MetroBuilder-Setup.exe
+            out/latest.yml
+            out/MetroBuilder-Setup.exe.blockmap
             out/MetroBuilder.exe
             out/MetroBuilder-PC.html

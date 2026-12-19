@@ -136,4 +136,28 @@ function createWindow() {
 }
 
 app.whenReady().then(createWindow);
+
+// ---- self-update (installed game only): electron-updater reads latest.yml from the newest GitHub release, downloads the new
+// installer in the background and installs it when the game closes, or straight away if the player taps "Restart now".
+// The no-install MetroBuilder.exe (portable) can't replace itself, so it only gets the download banner from the game page.
+let upd = null;
+function updater() {
+  if (upd !== null) return upd;
+  upd = false;
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) return upd;
+  try {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true; autoUpdater.allowDowngrade = false;
+    const tell = msg => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('mb-upd', msg); };
+    autoUpdater.on('update-available', i => tell({ s: 'available', v: i.version }));
+    autoUpdater.on('update-not-available', () => tell({ s: 'none' }));
+    autoUpdater.on('download-progress', p => tell({ s: 'progress', pct: Math.round(p.percent || 0) }));
+    autoUpdater.on('update-downloaded', i => tell({ s: 'ready', v: i.version }));
+    autoUpdater.on('error', er => tell({ s: 'error', err: String(er && er.message || er).slice(0, 200) }));
+    upd = autoUpdater;
+  } catch (er) { upd = false; }
+  return upd;
+}
+ipcMain.handle('mb-upd-check', async () => { const u = updater(); if (!u) return { ok: false, why: 'not-installed' }; try { await u.checkForUpdates(); return { ok: true }; } catch (er) { return { ok: false, why: String(er && er.message || er) }; } });
+ipcMain.handle('mb-upd-install', async () => { const u = updater(); if (!u) return { ok: false }; setImmediate(() => u.quitAndInstall(true, true)); return { ok: true }; });
 app.on('window-all-closed', () => app.quit());
