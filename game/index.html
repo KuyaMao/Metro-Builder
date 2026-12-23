@@ -778,7 +778,7 @@ function genTile(xm,zm){if(CAPS[MAPT])return capTile(CAPS[MAPT],xm,zm);const x=x
     inner=x>=OFF&&x<OFF+48&&z>=OFF&&z<OFF+48,wild=(inner?0:.07+.08*Math.max(0,Math.sin(x*.11-z*.07)))+(MAPT==='forest'?(inner?.12:.35):MAPT==='plains'?-.12:0);
   // beyond the starting land, the wider region: lakes and forests scattered the way a real landscape has them (value noise, the same for every game on a map type)
   const cd=Math.max(Math.abs(x-N/2),Math.abs(z-N/2)),far=clamp((cd-40)/20,0,1);let lake=false,forest=0;
-  if(far>0){const lt={lakes:.62,river:.7,delta:.72,forest:.71,plains:.8}[MAPT]||.7,n=fbm(x/34,z/34,1)+.25*fbm(x/9,z/9,2)-.125;
+  if(far>0){const lt={lakes:.62,river:.76,delta:.72,forest:.71,plains:.8}[MAPT]||.7,/* (River valley: the river is the water feature; fewer, larger lakes round it) */n=fbm(x/34,z/34,1)+.25*fbm(x/9,z/9,2)-.125;
     lake=n>lt+(1-far)*.2&&Math.abs(zm-routeZ(HW_RT,Math.floor(NM/2),xm))>4&&Math.abs(zm-routeZ(RL_RT,RAIL_Z,xm))>4;const f=fbm(x/22,z/22,3);forest=far*clamp((f-.5)*4,0,1)*(MAPT==='plains'?.4:MAPT==='forest'?1:.8);}
   const W2=water||lake;
   if(isSeaXZ(xm,zm))return{x:xm,z:zm,water:true,road:false,zone:null,b:null,tree:false,ref:null};if(isBeachXZ(xm,zm)&&!W2)return{x:xm,z:zm,water:false,road:false,zone:null,b:null,tree:false,ref:null};
@@ -804,10 +804,17 @@ function newGame(mode){
   G = {dpv:1,dp:0,bought:[],unet:1,mode, money: mode==='sandbox'?(sbo.money||1e9):60000, day:0, tax:10, tiles:[], unlocked:new Set(), ms:0, seed:Math.random(), own:defaultOwn(), curves:{}};
   if(sbo){G.sb=sbo;if(sbo.land==='all')G.own.fill(1);G.day=(sbo.month||0)*30;}
   for(let z=0;z<N;z++)for(let x=0;x<N;x++)G.tiles.push(genTile(x,z));
+  if(MAPT==='river')pondTidy(30);
   // an expressway crosses the whole map: it is the city's link to the outside (connect streets to it, then add an interchange)
   buildHwRoute();buildRailRoute();for(const t of G.tiles)if((t.road&&t.rt==='h')||t.cv||t.cvo||t.rail||t.rca||t.rcov)t.nat=1;G.natv=1;hw6Up();G.map=MAPT;if(CAPS[MAPT])capSetup(CAPS[MAPT]);G._elD=true;
   syncUnlocks();
 }
+// a new map: small ponds that touch neither the river nor the sea (a few tiles of noise each) become land, so the land between the
+// river and the real lakes is open ground to build on instead of being cut up by puddles
+function pondTidy(minN){const seen=new Uint8Array(N*N);
+  for(const t0 of G.tiles){const k0=t0.z*N+t0.x;if(!t0.water||seen[k0])continue;const C=[t0],q=[t0];seen[k0]=1;let big=false;
+    while(q.length){const t=q.pop();if(t.x===0||t.z===0||t.x===N-1||t.z===N-1||isSeaXZ(t.x,t.z))big=true;for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=T(t.x+a,t.z+b);if(!n||!n.water)continue;const k=n.z*N+n.x;if(seen[k])continue;seen[k]=1;C.push(n);q.push(n);}}
+    if(big||C.length>=minN)continue;for(const t of C){t.water=false;t.tree=Math.random()<.2;}}}
 // the intercity railway: crosses the whole map just north of the starting land; intercity trains run on it and stop at stations built beside it
 const RAIL_Z=OFF-1;
 // the outside links do not run dead straight: like real approach roads they bend through the countryside and run straight through the city's own land
