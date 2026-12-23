@@ -744,6 +744,50 @@ const CAPS={
     parks:[{e:[70,132,8,6]},{e:[206,92,8,10]},{e:[100,195,10,2.5]}],
     dists:[['Downtown Dubai',136,96],['Business Bay',150,62],['DIFC',176,108],['Al Wasl',104,152],['Jumeirah',128,186],['Al Satwa',168,160],['Al Quoz',40,84],['Za\'abeel',206,80],['Al Safa',76,130],['La Mer',186,206],['Jumeirah Bay',126,220],['The Palm',70,236],['Al Jaddaf',250,60],['Port Rashid',268,186],['Al Barsha',20,120]],
     roads:[[44,176,270,176,'a'],[40,192,280,192,'b']]}};
+// original landscapes (in the spirit of the classic city-builder map types: islands, a bay, a mountain valley, a fjord, a barrier island),
+// drawn the same way as the coastal cities: 288 tiles across, the open sea to the south, the expressway and the railway in from the sides.
+// gen: listed with the landscapes; hf: the shape of the hills (heights in 25 m units before the map's hill amount; the land always eases
+// down to street level where anything is built, so the mountains and cliffs stand away from the starting land at 120–168)
+const sstep=(a,b,v)=>{const u=clamp((v-a)/(b-a),0,1);return u*u*(3-2*u);};
+// a pass: where the expressway and the railway cross the map (z 100–165), mountains and cliffs drop to a quarter of their height
+const mPass=z=>.25+.75*sstep(0,16,Math.max(100-z,z-165,0));
+Object.assign(CAPS,{
+  isles:{gen:1,name:'Seven Isles',d:'A green mainland and a chain of islands offshore: bridges and ferries tie the city together',hill:.5,tree:.2,
+    coast:[[0,226],[60,222],[120,214],[170,212],[230,218],[288,224]],
+    land:[{p:[[34,238],[104,232],[126,246],[96,264],[44,258]]},{p:[[146,236],[200,230],[216,248],[178,266],[144,256]]},{p:[[234,238],[282,234],[289,258],[252,268]]},{e:[128,276,7,4]},{e:[226,280,5,3]},{e:[20,270,6,4]}],
+    rivers:[{p:[[34,224],[58,198],[118,195],[180,197],[236,200],[262,222]],w:2.5},{p:[[98,-10],[104,40],[96,96],[104,150],[100,196]],w:1.1}],
+    parks:[{e:[70,248,10,6],d:.7},{e:[180,250,10,6],d:.7},{e:[262,252,8,5],d:.75},{e:[150,205,8,3]}],
+    hf:(x,z,v)=>Math.max(0,v-.42)*2.2+(z>228?.4:0),
+    dists:[['Poblacion',144,150],['Daungan',150,190],['Bagong Pook',184,170],['Talahib',116,176],['Mataas na Lupa',150,100],['Bukid',60,140],['Silangan',236,150],['Isla Malaki',72,248],['Isla Gitna',178,248],['Isla Silangan',258,252],['Pulo Bato',128,276],['Kanluran',40,190]]},
+  crescent:{gen:1,name:'Crescent Bay',d:'A wide bay curves into the land east of the city, with a river at its head and a headland across the water',hill:.6,tree:.18,
+    coast:[[0,236],[50,232],[110,226],[150,216],[176,198],[198,180],[226,174],[254,184],[274,204],[288,222]],
+    land:[{e:[224,192,5,3]}],
+    rivers:[{p:[[232,-10],[226,40],[234,90],[228,130],[230,174]],w:1.4}],
+    parks:[{e:[268,206,8,6],d:.6},{e:[150,224,10,3]},{e:[60,90,14,10],d:.7}],
+    hf:(x,z,v)=>Math.max(0,v-.4)*2.4+2.2*sstep(30,0,x)*sstep(60,180,z)+1.6*sstep(250,288,x)*sstep(120,200,z),
+    dists:[['Bayside',176,170],['Poblacion',144,150],['Ilog',230,150],['Lungsod Bago',150,110],['Tanaw',264,200],['Pulong Munti',224,192],['Kanlurang Daan',80,180],['Burol',40,150],['Hilaga',150,60],['Pantalan',120,210]]},
+  valley:{gen:1,name:'Highland Valley',d:'A river valley between two mountain ranges: flat land on the valley floor, steep slopes on both sides',hill:1,tree:.3,
+    coast:[[0,252],[100,248],[200,252],[288,248]],
+    rivers:[{p:[[170,-10],[178,40],[168,90],[182,140],[172,190],[180,252]],w:1.6},{p:[[60,40],[100,70],[140,96],[170,96]],w:.9}],
+    lakes:[{e:[34,70,6,4]},{e:[262,200,5,4]}],
+    parks:[{e:[30,120,20,40],d:.8},{e:[270,90,16,40],d:.8}],
+    hf:(x,z,v)=>{const xc=158+10*Math.sin(z*.02),d=Math.abs(x-xc);const r=fbm(x/11,z/11,77);return Math.max(0,v-.45)*1.2+sstep(46,72,d)*(3.5+3*v+1.5*r)*mPass(z);}/* (ridges up to about 200 m, rising over 600 m: mountains, not hills) */,
+    dists:[['Poblacion',144,150],['Lambak',176,110],['Tabing Ilog',184,170],['Paanan',120,200],['Sapa',100,80],['Kabundukan',40,140],['Talampas',260,140],['Hilaga',160,40],['Timog',160,230]]},
+  fjord:{gen:1,name:'Fjord Coast',d:'A long, narrow inlet of the sea cuts deep into high, steep land; the city starts on its flat western shore',hill:1,tree:.32,
+    coast:[[0,240],[120,238],[220,242],[288,236]],
+    rivers:[{p:[[200,246],[196,210],[204,172],[196,132],[188,92],[194,52],[186,20]],w:4},{p:[[200,176],[230,168],[258,176]],w:2.5}],
+    lakes:[{e:[60,60,7,5]}],
+    parks:[{e:[250,110,18,30],d:.8},{e:[50,200,14,10],d:.7}],
+    hf:(x,z,v)=>{const dI=polyDist(x,z,[[200,246],[196,210],[204,172],[196,132],[188,92],[194,52],[186,20]]),dS=Math.hypot(x-144,(z-150)*1.2);
+      const r=fbm(x/10,z/10,91);return Math.max(0,v-.42)*1.6+Math.max(sstep(2,8,dI)*sstep(56,90,dS)*(3.5+2.5*v+1.5*r),x>200?sstep(2,7,dI)*(3+2.5*v):0)*mPass(z);}/* (cliffs 100–190 m high within 150 m of the water) */,
+    dists:[['Poblacion',144,150],['Pantalan',170,180],['Bangin',230,120],['Tuktok',250,60],['Lilim',110,90],['Dulo ng Look',190,30],['Kanluran',60,170],['Timog',140,220]]},
+  sandbar:{gen:1,name:'Sandbar Coast',d:'Low, flat coast with a calm lagoon behind a long sandy barrier island; the sea gets in through two inlets',hill:.15,tree:.08,
+    coast:[[0,198],[100,196],[200,198],[288,196]],
+    land:[{p:[[-1,212],[80,210],[84,222],[-1,224]]},{p:[[94,210],[196,208],[200,221],[92,223]]},{p:[[212,210],[289,212],[289,224],[210,222]]}],
+    rivers:[{p:[[60,-10],[70,80],[56,140],[66,198]],w:1.2},{p:[[246,-10],[240,60],[252,120],[244,198]],w:1}],
+    parks:[{e:[66,192,10,3],d:.6},{e:[244,192,8,3],d:.6},{e:[150,120,12,8]}],
+    hf:(x,z,v)=>Math.max(0,v-.5)*1.4,
+    dists:[['Poblacion',144,150],['Tabing Dagat',144,186],['Buhangin',140,216],['Look',60,206],['Bakawan',246,190],['Bukid',100,90],['Hilaga',150,50],['Silangan',230,140],['Pulo Kanluran',40,218],['Pulo Silangan',250,218]]}});
 for(const k in CAPS)MAPS[k]=[CAPS[k].name,CAPS[k].d];
 for(const k in CAPS){const C=CAPS[k],E=MD+3,far=v=>v<=0?-E:v>=288?288+E:v;
   // a river that leaves the drawn area keeps going the way it was flowing, past the new edge
@@ -1376,7 +1420,7 @@ function hillV(i,j){const k=j*(N+1)+i;let d=HDC?HDC[k]:9,d2=3;for(const[a,b]of[[
   const ed=Math.min(i,j,N-i,N-j),m=clamp((d-1.5)/4,0,1)*clamp(ed/8,0,1),m2=d2>0?1:0,base=Math.max(0,HB[k]*hillAmp)*m*m*(3-2*m),u=(HU?HU[k]:0)*m2*m2*(3-2*m2);
   return Math.max(hillFloor(i,j),base+u);}
 function buildHills(){waterVer++;damTouch(0,0,N,N);hillDirty=false;hillT=performance.now();if(!G)return;const W=N+1,amp=(HILL_AMP[G.map||MAPT]??.6)*(gfxQ==='low'?0:1);hillAmp=amp;HU=G.hu&&G.hu.length===W*W?G.hu:null;
-  if(!HB||hillMap!==(G.map||MAPT)){hillMap=G.map||MAPT;HB=new Float32Array(W*W);for(let j=0;j<W;j++)for(let i=0;i<W;i++){const v=fbm(i*.028,j*.028,211);HB[j*W+i]=Math.max(0,v-.4)*2.4;}}
+  if(!HB||hillMap!==(G.map||MAPT)){hillMap=G.map||MAPT;HB=new Float32Array(W*W);const hf=(CAPS[hillMap]||{}).hf;for(let j=0;j<W;j++)for(let i=0;i<W;i++){const v=fbm(i*.028,j*.028,211);HB[j*W+i]=hf?hf(i-MD,j-MD,v):Math.max(0,v-.4)*2.4;}}
   // distance (in tiles) from anything built
   // (a reservoir is not 'built': the hills round it keep their shape and hold the water)
   const D=HD=new Int8Array(N*N).fill(9),q=[];for(const t of G.tiles){if(t.road||t.b||t.ref!=null||t.zone||t.rail||t.metro||(t.water&&t.resv==null)||t.runway||t.rcov||t.cv||t.cvo||t.tram||t.pl){D[t.z*N+t.x]=0;q.push(t.z*N+t.x);}}
@@ -12054,7 +12098,7 @@ function mapPicker(){const el=$('mMap');if(!el)return;el.innerHTML=`Map: ${MAPS[
 // the map list: the landscapes first, then the real coastal cities
 function openMaps(){const card=document.querySelector('#menu .mcard');let el=$('mapList');if(el){el.remove();card.classList.remove('scnmode');fitMenu();return;}
   const d=document.createElement('div');d.id='mapList';card.classList.add('scnmode');const row=k=>`<button data-map="${k}"${k===MAPT?' class="on"':''}>${k===MAPT?'✓ ':''}${MAPS[k][0]}<small>${MAPS[k][1]}</small></button>`;
-  d.innerHTML='<div class="mlab" style="display:block!important">Landscapes</div>'+Object.keys(MAPS).filter(k=>!CAPS[k]).map(row).join('')+'<div class="mlab" style="display:block!important">Real cities by the sea</div>'+Object.keys(CAPS).map(row).join('')+'<button class="back" id="mapBack">← Back</button>';
+  d.innerHTML='<div class="mlab" style="display:block!important">Landscapes</div>'+Object.keys(MAPS).filter(k=>!CAPS[k]||CAPS[k].gen).map(row).join('')+'<div class="mlab" style="display:block!important">Real cities by the sea</div>'+Object.keys(CAPS).filter(k=>!CAPS[k].gen).map(row).join('')+'<button class="back" id="mapBack">← Back</button>';
   $('mScn').after(d);$('mapBack').onclick=()=>openMaps();fitMenu();d.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{MAPT=b.dataset.map;try{localStorage.setItem('metrob_map',MAPT);}catch(e){}d.remove();card.classList.remove('scnmode');mapPicker();fitMenu();});}
 mapPicker();
 $('mSand').onclick=()=>sbSetup();$('mCareer').onclick=()=>start('career');$('mScn').onclick=()=>openScn();$('mCont').onclick=()=>start(null);
