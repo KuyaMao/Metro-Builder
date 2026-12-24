@@ -998,7 +998,9 @@ const dugA=new Uint8Array(N*N),dugTex=new THREE.DataTexture(dugA,N,N,THREE.RedFo
 const GDUG={value:dugTex};
 function dugSet(x0,x1,z0,z1){if(!G||!HH)return;const W=N+1;x0=Math.max(0,x0);z0=Math.max(0,z0);x1=Math.min(N-1,x1);z1=Math.min(N-1,z1);let ch=false;
   for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){const t=G.tiles[z*N+x],k=z*W+x,v=(t.water&&t.resv==null)?0:Math.min(HH[k],HH[k+1],HH[k+W],HH[k+W+1])<-.003?255:0;if(dugA[z*N+x]!==v){dugA[z*N+x]=v;ch=true;}}
-  if(ch)dugTex.needsUpdate=true;}
+  if(ch){if(lsStroke)texPend.dug=true;else dugTex.needsUpdate=true;}}
+// ground textures held back while a landscaping stroke runs (sent at most every 150 ms, and at once when it ends)
+const texPend={bed:false,dug:false,t:0};function texFlush(force){const now=performance.now();if(!force&&now-texPend.t<150)return;texPend.t=now;if(texPend.bed){bedTex.needsUpdate=true;texPend.bed=false;}if(texPend.dug){dugTex.needsUpdate=true;texPend.dug=false;}}
 const SEAU={uSeaB:{value:0},uSeaPF:{value:0},uSeaG:{value:new THREE.Color(1,1,1)},uSeaGF:{value:0},uSeaT:{value:new THREE.Color(1,1,1)},uSeaTF:{value:0}};
 ground.material._obc0=sh=>{sh.uniforms.uHoleMap=GHOLE.map;sh.uniforms.uDug=GDUG;sh.uniforms.uNH=GHOLE.n;sh.uniforms.uSeaG=SEAU.uSeaG;sh.uniforms.uSeaGF=SEAU.uSeaGF;sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSeaG;uniform float uSeaGF;').replace('#include <map_fragment>','#include <map_fragment>\n  diffuseColor.rgb=mix(diffuseColor.rgb,uSeaG*(.75+.5*dot(diffuseColor.rgb,vec3(.33))),uSeaGF);');
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGW;varying float vGS;').replace('#include <begin_vertex>','#include <begin_vertex>\nvGW=(modelMatrix*vec4(transformed,1.0)).xyz;vGS=abs(modelMatrix[1][1])<.5?1.:0.;');
@@ -1191,7 +1193,7 @@ const waterMatW=new THREE.MeshStandardMaterial({color:0x1d607c,roughness:.05,met
 // (the bottom's height is kept in a small texture, one texel per grid corner, read smoothly by every pixel of the water)
 const waterMatD=waterMatW.clone(),bedA=new Uint8Array((N+1)*(N+1)).fill(200),bedTex=new THREE.DataTexture(bedA,N+1,N+1,THREE.RedFormat,THREE.UnsignedByteType);
 bedTex.magFilter=bedTex.minFilter=THREE.LinearFilter;bedTex.generateMipmaps=false;bedTex.unpackAlignment=1;bedTex.needsUpdate=true;
-function bedSet(i0,i1,j0,j1){if(!HH)return;const W=N+1;i0=Math.max(0,i0);j0=Math.max(0,j0);i1=Math.min(N,i1);j1=Math.min(N,j1);for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const k=j*W+i,h=HH[k];bedA[k]=h>=0?200+Math.round(55*Math.min(1,h/.02)):Math.round(200-200*Math.sqrt(Math.min(1,-h/4)));}bedTex.needsUpdate=true;}/* (200 = the usual bottom; below it the square root keeps shallow depths fine and still reaches the map's bottom) */
+function bedSet(i0,i1,j0,j1){if(!HH)return;const W=N+1;i0=Math.max(0,i0);j0=Math.max(0,j0);i1=Math.min(N,i1);j1=Math.min(N,j1);for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const k=j*W+i,h=HH[k];bedA[k]=h>=0?200+Math.round(55*Math.min(1,h/.02)):Math.round(200-200*Math.sqrt(Math.min(1,-h/4)));}if(lsStroke)texPend.bed=true;else bedTex.needsUpdate=true;}/* (200 = the usual bottom; below it the square root keeps shallow depths fine and still reaches the map's bottom) */
 /* water lies flat, so its ripples are turned the same way everywhere (the world's own axes) instead of a direction guessed per
    triangle from screen-space slopes: that guess changed from one triangle to the next and drew thin lines along every triangle edge,
    a grid of squares across rivers and floods */
@@ -1441,7 +1443,7 @@ let HLC=null,hillAnim=false,hillMapC='',hillNT=0;
 function hillDiag(i0,i1,j0,j1){if(!hillMesh||!HH)return;const ix=hillMesh.geometry.index,a=ix.array,W=N+1;i0=Math.max(0,i0);j0=Math.max(0,j0);i1=Math.min(N-1,i1);j1=Math.min(N-1,j1);if(i1<i0||j1<j0)return;
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const A=j*W+i,B=A+W,C=B+1,D=A+1,o=(j*N+i)*6;
     if(Math.abs(HH[A]-HH[C])+1e-4<Math.abs(HH[B]-HH[D])){a[o]=A;a[o+1]=B;a[o+2]=C;a[o+3]=A;a[o+4]=C;a[o+5]=D;}else{a[o]=A;a[o+1]=B;a[o+2]=D;a[o+3]=B;a[o+4]=C;a[o+5]=D;}}
-  ix.addUpdateRange(j0*N*6,(j1-j0+1)*N*6);ix.needsUpdate=true;}
+  {const w=i1-i0+1;if(w<N*.6)for(let j=j0;j<=j1;j++)ix.addUpdateRange((j*N+i0)*6,w*6);else ix.addUpdateRange(j0*N*6,(j1-j0+1)*N*6);}ix.needsUpdate=true;}
 function hillStep(dt){if(!hillAnim||!hillMesh||!HLC||!HH)return;const W=N+1,a=1-Math.exp(-dt*2.2);let moving=false;
   // only the patch of ground that changed is eased and re-uploaded (a whole-map pass every frame made building roads stutter)
   const B=hillAB||[0,N,0,N],p=hillMesh.geometry.attributes.position;
@@ -1450,9 +1452,13 @@ function hillStep(dt){if(!hillAnim||!hillMesh||!HLC||!HH)return;const W=N+1,a=1-
   hillNT-=dt;if(!moving||hillNT<=0){if(hillAB)hillNormals(B);else hillMesh.geometry.computeVertexNormals();hillNT=.25;}if(!moving){hillAnim=false;hillAB=null;hillMesh.geometry.computeBoundingSphere();if(landG.children.length)drawLand();}}
 // ground normals for one rectangle of grid vertices (central differences; the grid spacing is one tile)
 function hillNormals(B){const W=N+1,nm=hillMesh.geometry.attributes.normal,h=(i,j)=>HLC[clamp(j,0,N)*W+clamp(i,0,N)];
-  for(let j=Math.max(0,B[2]-1);j<=Math.min(N,B[3]+1);j++)for(let i=Math.max(0,B[0]-1);i<=Math.min(N,B[1]+1);i++){const nx=h(i-1,j)-h(i+1,j),nz=h(i,j-1)-h(i,j+1),ny=2,l=Math.hypot(nx,ny,nz);nm.setXYZ(j*W+i,nx/l,ny/l,nz/l);}hillUp(nm,B[2]-1,B[3]+1);}
+  for(let j=Math.max(0,B[2]-1);j<=Math.min(N,B[3]+1);j++)for(let i=Math.max(0,B[0]-1);i<=Math.min(N,B[1]+1);i++){const nx=h(i-1,j)-h(i+1,j),nz=h(i,j-1)-h(i,j+1),ny=2,l=Math.hypot(nx,ny,nz);nm.setXYZ(j*W+i,nx/l,ny/l,nz/l);}hillUp(nm,B[2]-1,B[3]+1,B[0]-1,B[1]+1);}
 // send only rows j0..j1 of a ground attribute to the graphics card (a whole-map upload is 148k vertices)
-function hillUp(at,j0,j1){const W=N+1;j0=Math.max(0,j0);j1=Math.min(N,j1);if(j1<j0)return;at.addUpdateRange(j0*W*at.itemSize,(j1-j0+1)*W*at.itemSize);at.needsUpdate=true;}
+function hillUp(at,j0,j1,i0,i1){const W=N+1;j0=Math.max(0,j0);j1=Math.min(N,j1);if(j1<j0)return;
+  // only the brush's columns when given: a stroke used to resend whole rows across the map (and the graphics card waits while a buffer
+  // it is drawing from changes, so less data per frame means no stutter); a wide box still goes as whole rows in one piece
+  if(i0!=null){i0=Math.max(0,i0);i1=Math.min(N,i1);const w=i1-i0+1;if(w>0&&w<W*.6){for(let j=j0;j<=j1;j++)at.addUpdateRange((j*W+i0)*at.itemSize,w*at.itemSize);at.needsUpdate=true;return;}}
+  at.addUpdateRange(j0*W*at.itemSize,(j1-j0+1)*W*at.itemSize);at.needsUpdate=true;}
 // tiles changed since the ground was last levelled: the box around them is re-levelled on its own (a road or building only
 // flattens the ground within a few tiles of it), and nothing happens at all when the levels come out the same
 let hillBox=null,hillAB=null;
@@ -1569,8 +1575,8 @@ function terraApply0(dt){const S=lsStroke;if(!S||!G)return;S.did=true;const p=S.
 // redraw just the part of the land under the brush, at once
 function hillRegion(i0,i1,j0,j1){waterVer++;damTouch(i0-1,j0-1,i1,j1);if(!hillMesh||!HH||!HLC){buildHills();return;}const W=N+1,pa=hillMesh.geometry.attributes.position;
   for(let j=Math.max(0,j0-1);j<=Math.min(N,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(N,i1+1);i++){const k=j*W+i,h=hillV(i,j);HH[k]=h;HLC[k]=h;pa.setY(k,h-.006);}hillDiag(i0-2,i1+1,j0-2,j1+1);/* (the ground plane opens only where land goes below ground level) */
-  hillUp(pa,j0-1,j1+1);dugSet(i0-2,i1+1,j0-2,j1+1);bedSet(i0-1,i1+1,j0-1,j1+1);hillMesh.visible=true;hillNormals([Math.max(0,i0-1),Math.min(N,i1+1),Math.max(0,j0-1),Math.min(N,j1+1)]);const S=lsStroke;if(S){const b=S.bb||(S.bb=[i0,i1,j0,j1]);b[0]=Math.min(b[0],i0);b[1]=Math.max(b[1],i1);b[2]=Math.min(b[2],j0);b[3]=Math.max(b[3],j1);}}
-function terraTick(dt){if(!lsStroke)return;const S=lsStroke;if(S.arm>0){S.arm-=dt;if(S.arm>0)return;}if(S.stop)return;if(!lsTileMode()||!S.did||S.lastP!==S.p){S.lastP=S.p;terraApply(Math.min(dt,.1));}}
+  hillUp(pa,j0-1,j1+1,i0-1,i1+1);dugSet(i0-2,i1+1,j0-2,j1+1);bedSet(i0-1,i1+1,j0-1,j1+1);hillMesh.visible=true;hillNormals([Math.max(0,i0-1),Math.min(N,i1+1),Math.max(0,j0-1),Math.min(N,j1+1)]);const S=lsStroke;if(S){const b=S.bb||(S.bb=[i0,i1,j0,j1]);b[0]=Math.min(b[0],i0);b[1]=Math.max(b[1],i1);b[2]=Math.min(b[2],j0);b[3]=Math.max(b[3],j1);}}
+function terraTick(dt){if(!lsStroke){if(texPend.bed||texPend.dug)texFlush(true);return;}texFlush(false);const S=lsStroke;if(S.arm>0){S.arm-=dt;if(S.arm>0)return;}if(S.stop)return;if(!lsTileMode()||!S.did||S.lastP!==S.p){S.lastP=S.p;terraApply(Math.min(dt,.1));}}
 function terraAbort(){const S=lsStroke;if(!S)return;lsStroke=null;lsHL.count=0;if(S.did&&!lsTileMode()){if(S.e.cost&&!FREE())G.money+=S.e.cost;G.hu=S.e.hu;HU=G.hu;hillDirty=true;buildHills();}lsHide();}
 // after Raise, Lower, Level or Smooth: the water follows the new ground, as it would in real life.
 // A river, lake or sea bottom built up above the water's surface becomes land (reclamation); free land dug below the water's
@@ -3114,11 +3120,18 @@ const ICH_H=.26;// deck top over the highway: 5.1 m clearance under a 1.4 m gird
 const hhJ=J=>{const nb=roadNeighbors(J);return nb.length>=3&&nb.every(q=>q.rt==='h');};
 // a T where the expressway runs straight through and a highway is the stem: the one road besides an expressway a trumpet may serve
 // (as at most expressway exits here, where the trumpet's stem leads to the national highway)
+// a T of three highways (one runs straight through): a trumpet may go here too; building it rebuilds the through highway's arms
+// inside the trumpet to expressway standard (trHwUp), so it then works exactly as an expressway × highway trumpet
+const trNNJ=J=>{if(!J||J.rt!=='n')return false;const nb=roadNeighbors(J);if(nb.length!==3||nb.some(q=>q.rt!=='n'))return false;
+  return nb.some(a=>nb.some(b=>a!==b&&a.x+b.x===2*J.x&&a.z+b.z===2*J.z));};
+function trHwUp(J){const nb=roadNeighbors(J);if(nb.length!==3||nb.some(q=>q.rt==='h'))return;const H=nb.filter(a=>nb.some(b=>a!==b&&a.x+b.x===2*J.x&&a.z+b.z===2*J.z));
+  for(const n of H){const ux=n.x-J.x,uz=n.z-J.z;for(let k=1;k<=3;k++){const q=T(J.x+ux*k,J.z+uz*k);if(!q||!q.road||q.rt!=='n'||(k>1&&isJn(q)))break;q.rt='h';q.sw='n';q.bk=false;q.xw=false;q.x6=false;q.bs=false;q.mk=null;markDirty(q);}}
+  J.rt='h';J.sw='n';J.bk=false;J.xw=false;markDirty(J);lampsDirty=true;}
 const trHwJ=J=>{if(!J||(J.rt!=='h'&&J.rt!=='n'))return false;/* (the meeting tile may still be the highway's end: placing the trumpet makes it the expressway's) */const nb=roadNeighbors(J);if(nb.length!==3)return false;const H=nb.filter(q=>q.rt==='h'),X=nb.filter(q=>q.rt==='n');return H.length===2&&X.length===1&&H[0].x+H[1].x===2*J.x&&H[0].z+H[1].z===2*J.z;};
-function ihH(J,n){if(!n)return false;if(!J||!hhJ(J))return n.rt==='h';const nb=roadNeighbors(J),ax=nb.filter(q=>q.z===J.z).length===2?'x':'z';return ax==='x'?n.z===J.z&&n.x!==J.x:n.x===J.x&&n.z!==J.z;}
+function ihH(J,n){if(!n)return false;if(!J||!(hhJ(J)||(J.ixv==='t'&&trNNJ(J))))return n.rt==='h';const nb=roadNeighbors(J),ax=nb.filter(q=>q.z===J.z).length===2?'x':'z';return ax==='x'?n.z===J.z&&n.x!==J.x:n.x===J.x&&n.z!==J.z;}
 // another interchange within 3 tiles along this junction's highways: their ramps would run into each other
 function ixNear(J){for(const n of roadNeighbors(J)){if(n.rt!=='h')continue;const ux=n.x-J.x,uz=n.z-J.z;for(let g=1;g<=3;g++){const K=T(J.x+ux*g,J.z+uz*g);if(!K||!K.road||K.rt!=='h')break;if(K!==J&&K.ix==='ichg')return true;}}return false;}
-function ichgInfo(J,check,compact){if(!J||!J.road||J.water||J.cv||!isJn(J))return null;const nb=roadNeighbors(J),H=nb.filter(n=>ihH(J,n)),X=nb.filter(n=>!ihH(J,n));if(check&&ixNear(J))return null;if(J.ixv==='S'||J.ixv==='B')return stkInfo(J,check);if(hhJ(J)&&J.ixv!=='k'&&J.ixv!=='t')return null;if(J.ixv==='t'&&(nb.length!==3||!(hhJ(J)||trHwJ(J))))return null;
+function ichgInfo(J,check,compact){if(!J||!J.road||J.water||J.cv||!isJn(J))return null;const nb=roadNeighbors(J),H=nb.filter(n=>ihH(J,n)),X=nb.filter(n=>!ihH(J,n));if(check&&ixNear(J))return null;if(J.ixv==='S'||J.ixv==='B')return stkInfo(J,check);if(hhJ(J)&&J.ixv!=='k'&&J.ixv!=='t')return null;if(J.ixv==='t'&&(nb.length!==3||!(hhJ(J)||trHwJ(J)||trNNJ(J))))return null;
   if(H.length!==2||H[0].x+H[1].x!==2*J.x||H[0].z+H[1].z!==2*J.z||!X.length||X.some(n=>n.water||n.cv))return null;const hx=Math.abs(H[0].x-J.x),hz=Math.abs(H[0].z-J.z);
   const corners=[[1,1],[1,-1],[-1,1],[-1,-1]].map(([a,b])=>T(J.x+a,J.z+b)).concat([[2,1],[2,-1],[-2,1],[-2,-1]].map(([a,b])=>T(J.x+hx*a+hz*b,J.z+hz*a+hx*b)));// + the deceleration / acceleration lane land
   // a T (crossing road on one side only): the far side gets a short stub at deck level where its slip ramps meet
@@ -3317,7 +3330,7 @@ function stkAux(J){const ck=key(J)+J.ixv;if(_saC[ck])return _saC[ck];const nb=ro
 // why can't a stack / turbine / trumpet go here? (said in the toast, with the first thing in the way)
 function bigIxWhy(J,opt){const big=opt==='stack'||opt==='turbine',nm=opt==='stack'?'stack':opt==='turbine'?'turbine':'trumpet',A=big?STK_A:2,want=big?4:3;
   if(!J||!J.road||!isJn(J))return'Tap the junction itself where the highways meet';
-  const nb=roadNeighbors(J),hwS=big?stkHwJ(J):trHwJ(J);if(!hwS&&(nb.some(n=>n.rt!=='h')||J.rt!=='h'))return big?'A '+nm+' joins an expressway to another expressway or to a highway, each running straight through the crossing':'A trumpet joins an expressway to another expressway or to a highway: the expressway runs straight through and the other road ends at it';
+  const nb=roadNeighbors(J),hwS=big?stkHwJ(J):trHwJ(J)||trNNJ(J);if(!hwS&&(nb.some(n=>n.rt!=='h')||J.rt!=='h'))return big?'A '+nm+' joins an expressway to another expressway or to a highway, each running straight through the crossing':'A trumpet is for a T: an expressway or highway runs straight through, and another expressway or highway ends at it';
   if(nb.length!==want)return big?'A '+nm+' needs a crossing of two expressways (four arms); this junction has '+nb.length:'A trumpet is for a T (three arms); this junction has '+nb.length+' arms';
   for(const n of nb){const ux=n.x-J.x,uz=n.z-J.z;for(let k=1;k<=A;k++){const q=T(J.x+ux*k,J.z+uz*k);const at=' ('+k+' tile'+(k>1?'s':'')+' out)';
     if(!q||!q.road||q.rt!==n.rt)return'Every arm needs '+A+' straight tiles of its road; one arm ends or changes road type'+at;
@@ -9586,6 +9599,7 @@ function jnRoads(c){const ix=ixOpt==='ichg'||!!IXV_BY[ixOpt],xx=['trumpet','stac
   if(c&&c.road){const own=RT_TOOL[c.rt],ax=jnLone(c);let other;
     if(!ix)other=jnRt;                                                        // at grade: the road chosen in the bar crosses it
     else if(own==='highway')other=xx&&jnRt==='nathwy'?'nathwy':xx||jnRt==='highway'?'highway':jnRt;        // an interchange on an expressway: the crossing road
+    else if(ixOpt==='trumpet'&&own==='nathwy'&&jnRt==='nathwy')other='nathwy';  // a trumpet on a highway, with a highway as its stem
     else{if(xx)return null;other='highway';}                                  // an interchange on a street: an expressway crosses it
     return ax==='x'?[own,other]:[other,own];}
   return ix?['highway',xx&&jnRt==='nathwy'?'nathwy':xx||jnRt==='highway'?'highway':jnRt]:[jnRt,jnRt];}
@@ -9629,7 +9643,7 @@ function commit0(list){
     l.forEach(t=>{if(XTOOLS.has(tool)){if(tool==='tstop'){t.tst=true;netT=0;}else if(tool==='mstop'){t.mst=true;netT=0;}else if(tool==='toll'){t.toll=true;}else if(tool==='junction'&&GS_OPT[ixOpt]){// raise / lower the major road (tap again to swap which road changes height)
       const lv=GS_OPT[ixOpt],nb=roadNeighbors(t),wx_=Math.max(...nb.filter(n=>n.z===t.z).map(n=>rtOf(n).cw||0)),wz_=Math.max(...nb.filter(n=>n.x===t.x).map(n=>rtOf(n).cw||0));let ax=wx_>=wz_?'x':'z';
       if(t.ix==='gs'&&(t.ixv||'')[0]===lv)ax=(t.ixv[1]==='x')?'z':'x';if(!gsInfo(t,lv,ax))ax=ax==='x'?'z':'x';if(gsInfo(t,lv,ax)){t.ix='gs';t.ixv=lv+ax;tlDirty=true;for(let dx=-6;dx<=6;dx++)for(let dz=-6;dz<=6;dz++){if(dx&&dz&&Math.abs(dx)>1&&Math.abs(dz)>1)continue;const q=T(t.x+dx,t.z+dz);if(q)markDirty(q);}lampsDirty=true;}}
-    else if(tool==='junction'){t.ix=ixOpt==='sig'?null:IXV_BY[ixOpt]?'ichg':ixOpt;if(t.ix==='ichg')ichgUnder(t);t.ixv=IXV_BY[ixOpt]&&ixOpt!=='ichc'?IXV_BY[ixOpt]:ixOpt==='ichc'?'c':ixOpt==='slip'?((()=>{const I=slipInfo(t,true);return I&&I.free?null:'c';})()):null;if(t.ix==='ichg'&&isStk(t.ixv))stkHwUp(t);for(const k in _ichC)if(k.startsWith(key(t)+'|'))delete _ichC[k];tlDirty=true;refreshIchg();for(const n of roadNeighbors(t))markDirty(n);for(const[dx,dz]of[[1,1],[1,-1],[-1,1],[-1,-1]]){const c=T(t.x+dx,t.z+dz);if(c){markDirty(c);if(t.ix==='ichg'||t.ix==='rbig'||t.ix==='slip'){c.tree=false;setTree(c);c.zone=null;}}}}else if(tool==='roadsign')sgApply(t);else if(tool==='roadmark')t.mk=mkOpt==='none'?null:mkOpt;else if(tool==='busstop')t.bs=true;else if(tool==='xwalk')t.xw=true;else t.xo=tool==='xover'?'over':'under';}else if(tool==='buslane')t.buslane=true;else if(tool==='tram'){t.tram=true;netT=0;}else{if(tool==='taxiway')t.runway='taxi';else if(tool==='monoline'){t.metro=true;t.mono=true;}else{if(tool==='rail'&&t.road&&Math.abs(t._eh||0)<.01)t.el=0;/* (a railway across a road at ground level: a level crossing, and the road stays at ground level there) */t[tool==='metroline'?'metro':tool]=true;}t.tree=false;t.zone=null;}});l.forEach(redrawAround);if(XTOOLS.has(tool))for(const t of l)for(const[dx,dz]of[[2,0],[-2,0],[0,2],[0,-2]]){const n=T(t.x+dx,t.z+dz);if(n&&n.road)markDirty(n);}if(tool==='rail'||tool==='metroline'||tool==='monoline')stationsNear(l);if(tool==='roadsign'||tool==='roadmark'||tool==='junction')lampsDirty=true;if(tool!=='buslane'&&tool!=='xwalk'&&tool!=='roadsign'&&tool!=='roadmark'&&tool!=='junction')l.forEach((t,i)=>roadWork(t,i*.22));dirty=true;netT=0;Snd.play('road');}
+    else if(tool==='junction'){t.ix=ixOpt==='sig'?null:IXV_BY[ixOpt]?'ichg':ixOpt;if(t.ix==='ichg')ichgUnder(t);t.ixv=IXV_BY[ixOpt]&&ixOpt!=='ichc'?IXV_BY[ixOpt]:ixOpt==='ichc'?'c':ixOpt==='slip'?((()=>{const I=slipInfo(t,true);return I&&I.free?null:'c';})()):null;if(t.ix==='ichg'&&isStk(t.ixv))stkHwUp(t);if(t.ix==='ichg'&&t.ixv==='t'&&trNNJ(t))trHwUp(t);for(const k in _ichC)if(k.startsWith(key(t)+'|'))delete _ichC[k];tlDirty=true;refreshIchg();for(const n of roadNeighbors(t))markDirty(n);for(const[dx,dz]of[[1,1],[1,-1],[-1,1],[-1,-1]]){const c=T(t.x+dx,t.z+dz);if(c){markDirty(c);if(t.ix==='ichg'||t.ix==='rbig'||t.ix==='slip'){c.tree=false;setTree(c);c.zone=null;}}}}else if(tool==='roadsign')sgApply(t);else if(tool==='roadmark')t.mk=mkOpt==='none'?null:mkOpt;else if(tool==='busstop')t.bs=true;else if(tool==='xwalk')t.xw=true;else t.xo=tool==='xover'?'over':'under';}else if(tool==='buslane')t.buslane=true;else if(tool==='tram'){t.tram=true;netT=0;}else{if(tool==='taxiway')t.runway='taxi';else if(tool==='monoline'){t.metro=true;t.mono=true;}else{if(tool==='rail'&&t.road&&Math.abs(t._eh||0)<.01)t.el=0;/* (a railway across a road at ground level: a level crossing, and the road stays at ground level there) */t[tool==='metroline'?'metro':tool]=true;}t.tree=false;t.zone=null;}});l.forEach(redrawAround);if(XTOOLS.has(tool))for(const t of l)for(const[dx,dz]of[[2,0],[-2,0],[0,2],[0,-2]]){const n=T(t.x+dx,t.z+dz);if(n&&n.road)markDirty(n);}if(tool==='rail'||tool==='metroline'||tool==='monoline')stationsNear(l);if(tool==='roadsign'||tool==='roadmark'||tool==='junction')lampsDirty=true;if(tool!=='buslane'&&tool!=='xwalk'&&tool!=='roadsign'&&tool!=='roadmark'&&tool!=='junction')l.forEach((t,i)=>roadWork(t,i*.22));dirty=true;netT=0;Snd.play('road');}
   else if(tool==='quay'){const l=list.filter(t=>!t.water&&!t.qy&&DIRS4.some(([dx,dz])=>{const n=T(t.x+dx,t.z+dz);return n&&n.water;}));
     if(!l.length){toast('A quay wall goes on land right at the water’s edge');Snd.play('error');return;}if(!spend(l.length*150))return;
     for(const t of l){t.qy=1;redrawAround(t);}if(typeof SW!=='undefined'&&SW.GH)swGround();FRC=null;dirty=true;Snd.play('road');toast('Quay wall built ('+l.length*25+' m)'+(FREE()?'':' · '+fmt(l.length*150)));}
