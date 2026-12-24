@@ -2646,6 +2646,12 @@ function rampSlice(g,t){const d=t._ramp,dx=d[0],dz=d[1],ox=wx(t.x),oz=wx(t.z),S=
 // one): it becomes a transition tile that tapers from the expressway's cross-section to the highway's, so the join is seamless: the lanes
 // narrow gradually, the median barrier slopes down and ends, the guard rail ends and the sidewalk starts as a tapered kerb.
 // dir: +1 when the highway is on the tile's +x / +z side
+// a straight tile whose sidewalks stop at the next tile along the road (the road climbs onto a cloverleaf / parclo / trumpet / stack
+// embankment there, or goes on without sidewalks): its sidewalks narrow to nothing across the tile instead of ending in a square step.
+// Returns the side the sidewalk ends on (+1 / -1 along the road), or 0
+function swEndOf(t){if(!t||!t.road||t.water||t.xw||t.xo||t.bs||t.toll||t.ix||t.cv||t.el||t._ramp)return 0;const m=roadMask(t);if(m!==5&&m!==10)return 0;const g=roadGeo(t);if(g.sws==='n'||g.sw<.02)return 0;
+  const dx=m===10?1:0,dz=1-dx;for(const sg of[-1,1]){const nb=T(t.x+dx*sg,t.z+dz*sg);if(!nb||!nb.road||nb.cv||isJn(nb)||roadMask(nb)!==m)continue;
+    if([1,2].some(k=>isBigIx(T(nb.x+dx*sg*k,nb.z+dz*sg*k)))||roadGeo(nb).sws==='n')return sg;}return 0;}
 function tpInfo(t){if(!t||t.rt!=='h'||t.x6||t.water||t.toll||t.ix||t.cv||t.el)return null;const m=roadMask(t);if(m!==5&&m!==10)return null;const dx=m===10?1:0,dz=1-dx;
   for(const sg of[-1,1]){const n=T(t.x+dx*sg,t.z+dz*sg),o=T(t.x-dx*sg,t.z-dz*sg);if(n&&n.road&&n.rt==='n'&&!n.cv&&!n.ix&&!n.water&&roadMask(n)===m&&o&&o.road&&o.rt==='h')return{dir:sg,nb:n};}return null;}
 function taperParts(t,tp,ns,X,Z,y,q,bx,P){const gN=roadGeo(tp.nb),K=12,sm=v=>{v=clamp(v,0,1);return v*v*(3-2*v);},L=(a,b,f)=>a+(b-a)*f,ym=y+.0012;
@@ -2725,7 +2731,8 @@ function roadParts0(t,out){
     const sx=Math.sign(xa+xb),sz=Math.sign(za+zb),rd=n=>!!(n&&n.road);
     return (ex&&!ez&&sz&&rd(T(t.x+ex,t.z))&&hasB(T(t.x+ex,t.z+sz)))||(ez&&!ex&&sx&&rd(T(t.x,t.z+ez))&&hasB(T(t.x+sx,t.z+ez)));};
   const cDist=(px,pz)=>{let d=Math.hypot(Math.max(0,Math.abs(px)-C),Math.max(0,Math.abs(pz)-C));for(const dd of[1,2,4,8])if(m&dd){const a=ag[dd].Ca,ex=dd&5?Math.max(0,Math.abs(px)-a):Math.max(0,(dd===2?C-px:px+C)),ez=dd&5?Math.max(0,(dd===4?C-pz:pz+C)):Math.max(0,Math.abs(pz)-a);d=Math.min(d,Math.hypot(ex,ez));}return d;};
-  for(const[x0,z0,x1,z1]of outer){if(Math.abs(x1-x0)<.002||Math.abs(z1-z0)<.002)continue;
+  const swE=straight?swEndOf(t):0;
+  for(const[x0,z0,x1,z1]of outer){if(Math.abs(x1-x0)<.002||Math.abs(z1-z0)<.002)continue;if(swE)continue;/* (drawn below as a tapering sidewalk) */
     // no sidewalks: the natural ground of the map shows beside the road (no painted lawn); a highway has a paved shoulder; a bridge deck stays concrete
     if(sws==='n'){if(t.water&&!straight)q(x0,z0,x1,z1,y-.0005,0x9a958c);else if(hw&&!t.water)q(x0,z0,x1,z1,y,RCOL.hasp);
       // in front of a building or building site the strip is paved flush right up to the lot line (its forecourt and
@@ -2782,10 +2789,17 @@ function roadParts0(t,out){
   // mid-block zebra, footbridge or underpass on a straight street
   if(straight&&(t.xw||t.xo))crossParts(t,m===5,X,Z,y,C,sw,q,out);
   if(straight&&t.bs&&!t.xo&&!hw)busStopParts(t,m===5,X,Z,y,C,sw,q,out);
-  if(straight&&!hw&&sws!=='n'&&sw>.02&&!t.water&&!t._ramp&&!t.xo&&!t.xw&&!t.bs&&window.MODELPACK&&out.bdet)powerPole(t,m===5,X,Z,C,sw,out);
+  if(straight&&!hw&&sws!=='n'&&sw>.02&&!t.water&&!t._ramp&&!t.xo&&!t.xw&&!t.bs&&!swE&&window.MODELPACK&&out.bdet)powerPole(t,m===5,X,Z,C,sw,out);
   if(t.toll&&straight&&out.bdet)tollParts(t,m===5,X,Z,C,out);
+  // the sidewalk ending: on each side it narrows from its full width to nothing across the tile (a kerb taper), slab and kerb together
+  if(swE){const ns=m===5,K=16,sm=v=>{v=clamp(v,0,1);return v*v*(3-2*v);},wA=sv=>sw*(1-sm(swE>0?sv+.5:.5-sv)),
+      W=(u,sv)=>ns?[X+u,Z+sv]:[X+sv,Z+u],T4=(a0,a1,b0,b1,sa,sb,yy,c)=>{if(Math.max(a1-a0,b1-b0)<.0005)return;const p=[W(a0,sa),W(a1,sa),W(b1,sb),W(b0,sb)];P(upGeo([p[0][0],yy,p[0][1],p[1][0],yy,p[1][1],p[2][0],yy,p[2][1],p[0][0],yy,p[0][1],p[2][0],yy,p[2][1],p[3][0],yy,p[3][1]]),c);};
+    for(let i=0;i<K;i++){const sa=-.5+i/K,sb=sa+1/K,wa=wA(sa),wb=wA(sb),wm=Math.min(wa,wb);for(const sg of[-1,1]){
+      if(wm>.002)ns?bx(sg>0?C:-C-wm,sa,sg>0?C+wm:-C,sb,y-.004,.0098,RCOL.walk):bx(sa,sg>0?C:-C-wm,sb,sg>0?C+wm:-C,y-.004,.0098,RCOL.walk);
+      sg>0?T4(C,C+wa,C,C+wb,sa,sb,y+.006,RCOL.walk):T4(-C-wa,-C,-C-wb,-C,sa,sb,y+.006,RCOL.walk);
+      const ka=Math.min(.012,wa),kb=Math.min(.012,wb);sg>0?T4(C,C+ka,C,C+kb,sa,sb,y+.0063,RCOL.curb):T4(-C-ka,-C,-C-kb,-C,sa,sb,y+.0063,RCOL.curb);}}}
   // sidewalk details: paving joints and tree pits on straight pieces
-  if(sws!=='n'&&straight&&sw>.03){const ns=m===5;for(const sg of[-1,1]){const u0=sg*C,u1=sg*(C+sw);
+  if(sws!=='n'&&straight&&sw>.03&&!swE){const ns=m===5;for(const sg of[-1,1]){const u0=sg*C,u1=sg*(C+sw);
       q(ns?Math.min(u0,u0+sg*.012):-.5,ns?-.5:Math.min(u0,u0+sg*.012),ns?Math.max(u0,u0+sg*.012):.5,ns?.5:Math.max(u0,u0+sg*.012),y+.0063,RCOL.curb);
       if(sws==='t'&&sw>=.07){const uc=sg*(C+sw*.27),hs=Math.min(.03,sw*.25);for(const j of[-.28,.28])ns?q(uc-hs,j-hs,uc+hs,j+hs,y+.0064,RCOL.pit):q(j-hs,uc-hs,j+hs,uc+hs,y+.0064,RCOL.pit);}}}
   // ramp onto a bridge: lift everything on this tile along a slope (ground-level vertices stay put)
@@ -3050,7 +3064,7 @@ function powerPole(t,ns,X,Z,C,sw,out){const k=ns?t.z:t.x;if(k%2!==1)return;const
   let n=ns?T(t.x,t.z+2):T(t.x+2,t.z),n1=ns?T(t.x,t.z+1):T(t.x+1,t.z),span=2;
   // the next pole was left out at a gate: string the wires on to the one after
   if(n&&gateBlocked(ns?X+v:X+2,ns?Z+2:Z+v)){const n3=ns?T(t.x,t.z+3):T(t.x+3,t.z),n4=ns?T(t.x,t.z+4):T(t.x+4,t.z);if(!n3||!n4||!n3.road||!n4.road||roadMask(n3)!==roadMask(t)||roadMask(n4)!==roadMask(t)||n3.xo||n4.xo||n4.xw||n4.bs||n3.cv||n4.cv||gateBlocked(ns?X+v:X+4,ns?Z+4:Z+v))return;span=4;}
-  if(!pwrOn[t.z*N+t.x]||!n||!n1||n.xo||n.xw||n.bs||n1.xo||!n.road||!n1.road||n.cv||n1.cv||roadMask(n)!==roadMask(t)||roadMask(n1)!==roadMask(t)||n.water)return;
+  if(!pwrOn[t.z*N+t.x]||!n||!n1||n.xo||n.xw||n.bs||n1.xo||!n.road||!n1.road||n.cv||n1.cv||roadMask(n)!==roadMask(t)||roadMask(n1)!==roadMask(t)||n.water||(span===2&&swEndOf(n))||swEndOf(n1))return;/* (no pole stands on a tapering sidewalk) */
   const top=.012+H*.9;for(const o of[-.018,0,.018]){let prev=null;for(let i=0;i<=8*span/2;i++){const f=i/(8*span/2),[x,z]=P(f*span,v+o),y=top-(o===0?.012:0)-Math.sin(f*Math.PI)*.022*span/2;if(prev)out.bdet.push([segG(prev[0],prev[1],prev[2],x,y,z,.0009),0x1e1e1e]);prev=[x,y,z];}}}
 // ns: the street runs north-south (along z). u = along the street, v = across it.
 // footbridge deck 6 m up (5.8 m clear for trucks), underpass 4 m down; stair flights ~10 m long, 1.75 m wide; deck 2.5 m wide
@@ -6641,7 +6655,7 @@ function lampUpdate(dt){lampT-=dt;if(!lampsDirty||lampT>0||!G)return;furnUpdate(
     const mouths=[];for(const t of _tapL)if(t._tap)for(const tp of t._tap)if(tp.c===c){const q=curveAt(c,tp.s),sd=Math.sign(-q.tz*(wx(t.x)-q.x)+q.tx*(wx(t.z)-q.z))||1;mouths.push([tp.s,roadGeo(t).C+.42,sd]);}
     for(let ss=.6;ss<c.S.len-.3&&n<LAMPMAX;ss+=1.6){if(mouths.some(([s0,hw,sd])=>sd===side&&Math.abs(ss-s0)<hw)){side=-side;continue;}if(c.el<0&&Math.min(curveH(c,ss-.5),curveH(c,ss),curveH(c,ss+.5))<-.09){side=-side;continue;}const q=curveAt(c,ss),nx=-q.tz,nz=q.tx;dummy.position.set(q.x+nx*side*e,curveH(c,ss),q.z+nz*side*e);dummy.rotation.set(0,Math.atan2(-nx*side,-nz*side),0);dummy.scale.set(1,1,1);dummy.updateMatrix();for(const im of[lampPole,lampBulb,lampPool,lampHalo])im.setMatrixAt(n,dummy.matrix);if(c.el){const sl=(curveH(c,ss+.08)-curveH(c,ss-.08))/.16,qq=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-q.tz,0,q.tx),Math.atan(sl)),m=new THREE.Matrix4().compose(new THREE.Vector3(dummy.position.x,dummy.position.y+.003,dummy.position.z),qq.multiply(dummy.quaternion),new THREE.Vector3(1,1,1));lampPool.setMatrixAt(n,m);}n++;side=-side;}}
   const PP=[],PU=[],ZM=new THREE.Matrix4().makeScale(0,0,0);
-  for(const t of G.tiles){if(!t.road||t._tun||t.water||t.cv||t.xo||t.xw||t.bs||roadOcc(t)||n>=LAMPMAX||nodeArms(t))continue;if(t._ramp&&t.rt!=='h'&&[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>{const q=T(t.x+a,t.z+b);return q&&q.ix==='ichg';}))continue;if([[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]].some(([a,b])=>isBigIx(T(t.x+a,t.z+b))))continue;if([[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>{const q=T(t.x+a,t.z+b);return q&&(q.ix==='rbig'||q.ix==='slip');}))continue;const m=roadMask(t),ew=(m&10)&&!(m&5),ns=(m&5)&&!(m&10);
+  for(const t of G.tiles){if(!t.road||t._tun||t.water||t.cv||t.xo||t.xw||t.bs||roadOcc(t)||n>=LAMPMAX||nodeArms(t)||swEndOf(t))continue;if(t._ramp&&t.rt!=='h'&&[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>{const q=T(t.x+a,t.z+b);return q&&q.ix==='ichg';}))continue;if([[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]].some(([a,b])=>isBigIx(T(t.x+a,t.z+b))))continue;if([[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>{const q=T(t.x+a,t.z+b);return q&&(q.ix==='rbig'||q.ix==='slip');}))continue;const m=roadMask(t),ew=(m&10)&&!(m&5),ns=(m&5)&&!(m&10);
     // no lamp standing in an interchange's speed-change lanes or gores: along an interchange arm the lights are left to the ramps
     if(t.rt==='h'&&(ew||ns)){let nearIx=false;for(let k=1;k<=STK_A+1&&!nearIx;k++)for(const sg of[1,-1]){const q=ew?T(t.x+sg*k,t.z):T(t.x,t.z+sg*k);if(q&&q.ix==='ichg'&&k<=ixArms(q)+1){nearIx=true;break;}}if(nearIx)continue;}
     const g=roadGeo(t),pl=poleLine(t),e=pl?pl.v:g.hw?.47:Math.min(.47,g.C+Math.max(.018,g.sw*.15));
@@ -6673,7 +6687,7 @@ function lampUpdate(dt){lampT-=dt;if(!lampsDirty||lampT>0||!G)return;furnUpdate(
   poolConf.geometry.dispose();const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.Float32BufferAttribute(PP,3));pg.setAttribute('uv',new THREE.Float32BufferAttribute(PU,2));const PN=new Float32Array(PP.length);for(let i=1;i<PN.length;i+=3)PN[i]=1;pg.setAttribute('normal',new THREE.BufferAttribute(PN,3));poolConf.geometry=pg;
   for(const im of[lampPole,lampBulb,lampPool,lampHalo]){im.count=n;im.instanceMatrix.needsUpdate=true;}
   // electricity poles: on powered straight streets with sidewalks, at the odd tiles, on the side away from the lamps
-  let e=0;for(const t of G.tiles){if(e>=LAMPMAX)break;if(!t.road||!pwrOn[t.z*N+t.x]||t.water||t._ramp||t.cv||t.xo||t.xw||t.bs||roadOcc(t))continue;const m=roadMask(t);if(m!==5&&m!==10)continue;
+  let e=0;for(const t of G.tiles){if(e>=LAMPMAX)break;if(!t.road||!pwrOn[t.z*N+t.x]||t.water||t._ramp||t.cv||t.xo||t.xw||t.bs||roadOcc(t)||swEndOf(t))continue;const m=roadMask(t);if(m!==5&&m!==10)continue;
     const ns=m===5;if((ns?t.z:t.x)%2!==1)continue;const pl=poleLine(t);if(!pl)continue;const X=wx(t.x),Z=wx(t.z);
     if(ns){dummy.position.set(X-pl.v,0,Z);dummy.rotation.set(0,Math.PI/2,0);}else{dummy.position.set(X,0,Z-pl.v);dummy.rotation.set(0,0,0);}
     if(gateBlocked(dummy.position.x,dummy.position.z))continue;dummy.scale.set(1,1,1);dummy.updateMatrix();elecPole.setMatrixAt(e++,dummy.matrix);}
