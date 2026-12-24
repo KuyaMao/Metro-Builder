@@ -2642,6 +2642,34 @@ function rampSlice(g,t){const d=t._ramp,dx=d[0],dz=d[1],ox=wx(t.x),oz=wx(t.z),S=
     for(let j=Math.floor(lo*S+1e-6);j<=Math.floor(hi*S-1e-6);j++){let poly=tri;if(lo<j/S)poly=clip(poly,j/S,true);if(hi>(j+1)/S)poly=clip(poly,(j+1)/S,false);
       for(let i=1;i+1<poly.length;i++)for(const v of[poly[0],poly[i],poly[i+1]]){op.push(...v.p);on.push(...v.n);ou.push(...v.u);}}}
   const r=new THREE.BufferGeometry();r.setAttribute('position',new THREE.Float32BufferAttribute(op,3));r.setAttribute('normal',new THREE.Float32BufferAttribute(on,3));if(U)r.setAttribute('uv',new THREE.Float32BufferAttribute(ou,2));g.dispose();return r;}
+// an expressway tile that runs straight on into a highway (an interchange's rebuilt arm meeting the highway, or an expressway drawn into
+// one): it becomes a transition tile that tapers from the expressway's cross-section to the highway's, so the join is seamless: the lanes
+// narrow gradually, the median barrier slopes down and ends, the guard rail ends and the sidewalk starts as a tapered kerb.
+// dir: +1 when the highway is on the tile's +x / +z side
+function tpInfo(t){if(!t||t.rt!=='h'||t.x6||t.water||t.toll||t.ix||t.cv||t.el)return null;const m=roadMask(t);if(m!==5&&m!==10)return null;const dx=m===10?1:0,dz=1-dx;
+  for(const sg of[-1,1]){const n=T(t.x+dx*sg,t.z+dz*sg),o=T(t.x-dx*sg,t.z-dz*sg);if(n&&n.road&&n.rt==='n'&&!n.cv&&!n.ix&&!n.water&&roadMask(n)===m&&o&&o.road&&o.rt==='h')return{dir:sg,nb:n};}return null;}
+function taperParts(t,tp,ns,X,Z,y,q,bx,P){const gN=roadGeo(tp.nb),K=12,sm=v=>{v=clamp(v,0,1);return v*v*(3-2*v);},L=(a,b,f)=>a+(b-a)*f,ym=y+.0012;
+  // a slice is a trapezoid: each edge runs straight from its offset at one end of the slice to its offset at the other (smooth, no steps)
+  const W=(u,sv)=>ns?[X+u,Z+sv]:[X+sv,Z+u],T4=(a0,a1,b0,b1,sa,sb,yy,c)=>{if(Math.max(a1-a0,b1-b0)<.0005||sb-sa<.0005)return;const p=[W(a0,sa),W(a1,sa),W(b1,sb),W(b0,sb)];
+    P(upGeo([p[0][0],yy,p[0][1],p[1][0],yy,p[1][1],p[2][0],yy,p[2][1],p[0][0],yy,p[0][1],p[2][0],yy,p[2][1],p[3][0],yy,p[3][1]]),c);};
+  const B=(u0,u1,s0,s1,y0,h,c)=>{if(u1-u0<.0005||s1-s0<.0005||h<.0005)return;ns?bx(u0,s0,u1,s1,y0,h,c):bx(s0,u0,s1,u1,y0,h,c);};
+  const nLD=(RT.n.lo[0]+RT.n.lo[1])/2,SWo=gN.sws!=='n'?gN.C+gN.sw:0,F=sv=>sm(tp.dir>0?sv+.5:.5-sv);
+  const A=f=>L(.46,gN.C,f),Pv=f=>L(.5,gN.C,f),Yo=f=>L(.045,.011,f),D=f=>L(.24,nLD,f),Ed=f=>L(.44,gN.C-.014,f);
+  for(let i=0;i<K;i++){const sa=-.5+i/K,sb=sa+1/K,fa=F(sa),fb=F(sb),fm=F((sa+sb)/2);
+    T4(-A(fa),A(fa),-A(fb),A(fb),sa,sb,y,fm<.5?RCOL.hasp:RCOL.asp);
+    for(const sg of[-1,1]){const o=(f,u)=>sg*u;
+      // shoulder (expressway end) and, once the paved edge is inside it, the raised sidewalk with its kerb (highway end)
+      if(Pv(fa)>A(fa)+.001||Pv(fb)>A(fb)+.001){sg>0?T4(A(fa),Pv(fa),A(fb),Pv(fb),sa,sb,y,RCOL.hasp):T4(-Pv(fa),-A(fa),-Pv(fb),-A(fb),sa,sb,y,RCOL.hasp);}
+      if(SWo&&(Pv(fa)<SWo-.001||Pv(fb)<SWo-.001)){const pa=Math.min(Pv(fa),SWo),pb=Math.min(Pv(fb),SWo);
+        sg>0?T4(pa,SWo,pb,SWo,sa,sb,y+.006,RCOL.walk):T4(-SWo,-pa,-SWo,-pb,sa,sb,y+.006,RCOL.walk);
+        sg>0?T4(pa,pa+.012,pb,pb+.012,sa,sb,y+.0064,RCOL.curb):T4(-pa-.012,-pa,-pb-.012,-pb,sa,sb,y+.0064,RCOL.curb);}
+      // lines: the yellow closes in to the double line, the lane line and the edge line move in with the lanes
+      const ln=(fu,w,s0,s1,c)=>{const ua=fu(F(s0)),ub=fu(F(s1));sg>0?T4(ua-w/2,ua+w/2,ub-w/2,ub+w/2,s0,s1,ym,c):T4(-ua-w/2,-ua+w/2,-ub-w/2,-ub+w/2,s0,s1,ym,c);};
+      ln(Yo,L(.008,.009,fm),sa,sb,RCOL.yel);ln(Ed,L(.01,.008,fm),sa,sb,RCOL.wht);
+      for(const[a,b]of DASH){const a1=Math.max(a,sa),b1=Math.min(b,sb);if(b1>a1)ln(D,L(.014,.011,fm),a1,b1,RCOL.wht);}
+      if(Pv(fm)>.47)B(sg>0?.481:-.489,sg>0?.489:-.481,sa,sb,y,.026,RCOL.rail);}
+    // the concrete median barrier slopes down and ends, as a real barrier's sloped end does
+    const hb=.03*(1-sm((fm-.08)/.34));if(hb>.001){B(-.015,.015,sa,sb,y,hb,RCOL.bar);B(-.025,.025,sa,sb,y,.008*Math.min(1,hb/.01),RCOL.bar);}}}
 function roadParts0(t,out){
   if(t.cv){t._ramp=null;const c=G.curves&&G.curves[t.cv];if(c&&t.cvi===0)curveParts(c,out);return;}
   if(t.ix==='ichg'&&t._mOv==null){const I=ichgInfo(t);if(I){t._ramp=null;ichgParts(t,I,out);return;}}
@@ -2671,6 +2699,7 @@ function roadParts0(t,out){
       const e0=eg(-1),e1=eg(1);if(Math.abs(e0)+Math.abs(e1)+Math.abs(hc)>1e-4)t._ramp=[dx,dz,e0,e1,9,'el',hc];}
     else if(Math.abs(hc)>1e-4)t._ramp=[1,0,hc,hc,9,'el',hc];}
   if(t._gsLift)t._ramp=t._gsLift;
+  if(straight&&!t._ramp){const tp=tpInfo(t);if(tp){taperParts(t,tp,m===5,X,Z,y,q,bx,P);return;}}
   // the road bed under a ramped approach; on a cloverleaf / parclo approach only as wide as the road (the ramps join along its sides)
   if(t._ramp&&t._ramp[4]!==0&&t._ramp[5]!=='el'){const gsT=t._ramp[5]==='gs',big=!gsT&&isBigIx(t._ramp[4]===1?T(t.x+t._ramp[0],t.z+t._ramp[1]):T(t.x+2*t._ramp[0],t.z+2*t._ramp[1])),g0=roadGeo(t),Ew=big?g0.C+.006:g0.C+(g0.sws==='n'?.03:g0.sw)+.012,w=2*Ew;out.road.push([RB(t._ramp[0]?1:w-.02,.004,t._ramp[0]?w-.02:1,X,0,Z),0x8f8a80]);
     // natural ground (not lifted: below the lift threshold) on both sides of the embankment or trench
@@ -7559,6 +7588,7 @@ function updateCars(dt){
     c.p+=step;
     if(c.p>=1){c.p=c.p-1>.3?0:c.p-1;c.pp2=c.prev;c.prev=c.a;c.a=c.b;c.bsK=null;c.bsT=0;c.sgK=null;c.sgT=0;if(!nextHop(c)){if(c.line)lineEnd(c,true);setCar(c,k,true);c.shown=false;c.a=null;c.route=null;continue;}}
     let lo=laneOff(c.a,c.lane||0);
+    if(c.a.rt==='h'){const tp=tpInfo(c.a);if(tp){const sg=Math.sign(lo)||1,pr=c.b===tp.nb?c.p:1-c.p,f=clamp(pr,0,1),fs=f*f*(3-2*f),nl=RT.n.lo[Math.min(c.lane||0,1)];lo=sg*(Math.abs(lo)+(nl-Math.abs(lo))*fs);}}/* (an expressway tile running into a highway narrows to it: the lane follows) */
     // crossing a junction onto a road with a median: it takes up its lane on that road already on the way across (from an avenue's
     // inner lane it came out over the start of the boulevard's median and only then drifted out)
     if(c.b&&c.b!==c.a&&(rtOf(c.b).med||0)>0&&isJn(c.a)){const rb=rtOf(c.b);lo=rb.lo[Math.min(c.lane||0,rb.lanes-1)];}
