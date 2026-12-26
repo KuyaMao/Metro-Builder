@@ -8838,6 +8838,11 @@ let tool='view', cat='view';
 const PAINT=new Set(['nathwy','gravel','alley','quay','pline','pipe','canal','pedst','O','L','district','tram','tstop','road','avenue','boulevard','highway','R','C','I','bulldoze','demB','demR','unzone','rail','railcurve','metroline','monoline','runway','taxiway','buslane','tram','tstop','xwalk','xover','xunder','busstop','roadsign','roadmark','mstop','junction','toll']);
 const ptrs=new Map(); let drag=null, gest=null;
 const hl=new THREE.InstancedMesh(new THREE.BoxGeometry(1,.06,1),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.5}),400);hl.count=0;scene.add(hl);
+// relocation: the building being moved ({t: its lot, b}); its own tiles don't count as taken, so it can shift over its old lot
+let mvB=null;const mvOwn=n=>!!mvB&&!!n&&(n===mvB.t||n.ref===key(mvB.t));
+// moving costs 60% of what was put into the building (construction and level upgrades): its structure is built new on the new lot,
+// while its machines, beds, books, vehicles and furniture are carried over. It is closed while the new one is built
+const mvCost=b=>{const s=SERV[b.kind],lv=Math.min(3,b.lv||1);return FREE()?0:Math.round(.6*s.cost*(1+(lv>1?.6:0)+(lv>2?1:0)));};
 let ghost=null,ghostKey='',pend=null,ghostRot=0,ghostManual=false,multi=false,pStart=null;
 // which way a new lot should face: the side with the most road along it (streets before highways); null if no road touches it
 function lotFace(t,sz){const S=[[0,1,0],[1,0,Math.PI/2],[0,-1,Math.PI],[-1,0,-Math.PI/2]];let best=null,bs=0;
@@ -8850,7 +8855,7 @@ function ghostFor(k){if(ghostKey===k&&ghost)return ghost;clearGhost();const s=SE
   g.renderOrder=4;scene.add(g);ghost=g;ghostKey=k;return g;}
 function clearGhost(){if(typeof xGhost==='function')xGhost([]);if(ghost){scene.remove(ghost);ghost.traverse(m=>{if(m.isMesh){(Array.isArray(m.material)?m.material:[m.material]).forEach(x=>x.dispose());}});}ghost=null;ghostKey='';}
 function clearPreview(){clearGhost();if(typeof roadGhost==='function')roadGhost(null);pend=null;pStart=null;if(typeof curveReset==='function')curveReset();hl.count=0;$('tip').style.display='none';}
-function canPlace(t,sz){for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sz;dx++){const n=t&&T(t.x+dx,t.z+dz);if(!n||!owned(n)||n.cvo||n.rcov||n.rca||n.icv||(n.road&&!n._tun)||n.water||n.fld!=null||n.b||n.ref!=null||n.rail||n.metro||n.runway)return false;}if(SERV[tool]&&(SERV[tool].sea||SERV[tool].wside)&&wFace(SERV[tool],t,sz)==null)return false;return true;}
+function canPlace(t,sz){for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sz;dx++){const n=t&&T(t.x+dx,t.z+dz);if(!n||!owned(n)||n.cvo||n.rcov||n.rca||n.icv||(n.road&&!n._tun)||n.water||n.fld!=null||((n.b||n.ref!=null)&&!mvOwn(n))||n.rail||n.metro||n.runway)return false;}if(SERV[tool]&&(SERV[tool].sea||SERV[tool].wside)&&wFace(SERV[tool],t,sz)==null)return false;return true;}
 // water's-edge buildings (sewage outlet, water intake): any body of water (river, lake or sea) along one side of the lot
 function waterFace(t,sz){if(!t)return null;const w=(x,z)=>{const n=T(x,z);return n&&n.water&&!n.road?1:0;};let best=null,bc=sz>1?1:0;
   const sides=[[Math.PI,(i)=>w(t.x+i,t.z-1)],[0,(i)=>w(t.x+i,t.z+sz)],[-Math.PI/2,(i)=>w(t.x-1,t.z+i)],[Math.PI/2,(i)=>w(t.x+sz,t.z+i)]];
@@ -9358,7 +9363,7 @@ function previewAt(t,px,py){
     // a flood pumping station: the flood-prone land it would drain is shown, and how much of it is open to the river
     if(tool==='pump'){const R=floodRiskGet(),r=s.r,cx=t.x+1,cz=t.z+1,L=[];let op=0;for(let z=Math.max(0,Math.floor(cz-r));z<=Math.min(N-1,cz+r);z++)for(let x=Math.max(0,Math.floor(cx-r));x<=Math.min(N-1,cx+r);x++){if(Math.hypot(x+.5-cx,z+.5-cz)>r)continue;const k=z*N+x;if(R.d[k]>.003){L.push(G.tiles[k]);if(R.open[k])op++;}}
       lsShowTiles(L,0x4fa3ff);_pumpPrev=true;hyT=` · drains ${L.length} tile${L.length===1?'':'s'} of flood-prone land`+(L.length&&op>L.length*.5?' · most of it is open to the river: the water would flow back in, raise a levee or bank there first':L.length?'':' (none here: see Map › Flood risk)');}
-    showTip(px,py,`${s.name} · ${s.size}×${s.size}${FREE()?'':' · '+fmt(s.cost)}${ok?'':(s.sea||s.wside)&&wFace(s,t,s.size)==null?(s.sea?' · needs the sea next to it':' · needs water next to it (river, lake or sea)'):hyT?'':' · blocked'}${hyT}`,!ok);return ok;}
+    showTip(px,py,`${mvB?'Move '+(mvB.b.name||s.name)+' here':s.name} · ${s.size}×${s.size}${FREE()?'':' · '+fmt(mvB?mvCost(mvB.b):s.cost)}${ok?'':(s.sea||s.wside)&&wFace(s,t,s.size)==null?(s.sea?' · needs the sea next to it':' · needs water next to it (river, lake or sea)'):hyT?'':' · blocked'}${hyT}`,!ok);return ok;}
   if(PAINT.has(tool)&&t){showHL([t],toolColor(),true);showTip(px,py,isRoadTool(tool)?'Drag to draw · drag over roads to upgrade':NETCOST[tool]?'Drag to draw a '+toolInfo(tool).name.toLowerCase():tool.startsWith('dem')||tool==='bulldoze'?'Tap or drag to demolish':'Drag to zone an area');}
 }
 /* placing a dam: the line across the river and the powerhouse lot (green), the land the water would cover when the reservoir is full
@@ -9382,7 +9387,7 @@ function dragSummary(list){list=list.filter(Boolean);const xs=list.map(t=>t.x),z
   return{label,cost,bad:!FREE()&&cost>G.money};}
 const SVG_OK='<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',SVG_NO='<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',SVG_ROT='<svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M17.5 3.5v4h-4"/></svg>';
 function confirmBar(){const s=SERV[pend.tool],ok=canPlace(pend.t,s.size);
-  $('sub').innerHTML=`<div class="cf">${icon(pend.tool,toolInfo(pend.tool).col)}<div class="txt"><b>${s.name}</b><small>${ok?(FREE()?'Free':fmt(s.cost))+' · '+(pend.touch?'tap elsewhere to move':'drag to move'):'Blocked · '+(pend.touch?'tap':'drag to')+' a clear spot'}</small></div><button class="rb" id="pRot" aria-label="Rotate" title="Rotate">${SVG_ROT}</button><button class="rb no" id="pNo" aria-label="Cancel" title="Cancel">${SVG_NO}</button><button class="rb ok" id="pOk" aria-label="Build here" title="Build here" ${ok?'':'disabled'}>${SVG_OK}</button></div>`;
+  $('sub').innerHTML=`<div class="cf">${icon(pend.tool,toolInfo(pend.tool).col)}<div class="txt"><b>${mvB?'Move '+(mvB.b.name||s.name):s.name}</b><small>${ok?(FREE()?'Free':fmt(mvB?mvCost(mvB.b):s.cost))+' · '+(pend.touch?'tap elsewhere to move':'drag to move'):'Blocked · '+(pend.touch?'tap':'drag to')+' a clear spot'}</small></div><button class="rb" id="pRot" aria-label="Rotate" title="Rotate">${SVG_ROT}</button><button class="rb no" id="pNo" aria-label="Cancel" title="Cancel">${SVG_NO}</button><button class="rb ok" id="pOk" aria-label="Build here" title="Build here" ${ok?'':'disabled'}>${SVG_OK}</button></div>`;
   $('pRot').onclick=()=>{ghostRot=((ghostManual?ghostRot:autoRot(pend&&pend.t,SERV[tool]?SERV[tool].size:1))+Math.PI/2)%(Math.PI*2);ghostManual=true;clearGhost();previewAt(pend.t,-999,-999);$('tip').style.display='none';};
   $('pNo').onclick=()=>{clearPreview();renderCats();};
   $('pOk').onclick=()=>{const t=pend.t;clearPreview();placeService(t);renderCats();};}
@@ -9733,10 +9738,13 @@ function commit0(list){
   else {const l=list.filter(t=>(!t.road||t._tun)&&!t.cvo&&!t.rcov&&!t.icv&&!t.water&&!t.b&&t.ref==null&&!t.rail&&!t.metro&&!t.runway&&!(t.zone===(tool==='O'?'C':tool==='L'?'R':tool)&&!!t.zo===(tool==='O'||tool==='L')));if(!l.length||!spend(l.length*5))return;l.forEach(t=>{t.zone=tool==='O'?'C':tool==='L'?'R':tool;t.zo=tool==='O'||tool==='L'?1:0;t.tree=false;drawTile(t);});Snd.play('zone');}
   updateHUD();
 }
-function placeService(t){const s0=SERV[tool];if(tool==='hydro'){const P=planDam(t),L=P.why?[t]:[...damLine(P),...P.app[0],...P.app[1],P.ph.t];return withHist(L,s0.name,()=>placeDam(t));}return withHist([t,T(t.x+(s0?s0.size:1)-1,t.z+(s0?s0.size:1)-1)],s0&&s0.name,()=>placeService0(t));}
-function placeService0(t){
-  const s=SERV[tool],sz=s.size;const list=[];if(s.sig&&roots().some(r=>r.b.kind===tool)){toast(s.name+' is a signature building: a city can have only one');Snd.play('error');return;}
-  for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sz;dx++){const n=T(t.x+dx,t.z+dz);if(n&&!owned(n)){landHint();return;}if(!n||n.cvo||n.icv||n.road||n.water||n.b||n.ref!=null||n.rail||n.metro||n.runway){toast('Needs clear land');Snd.play('error');return;}list.push(n);}
+function placeService(t){const s0=SERV[tool];if(tool==='hydro'){const P=planDam(t),L=P.why?[t]:[...damLine(P),...P.app[0],...P.app[1],P.ph.t];return withHist(L,s0.name,()=>placeDam(t));}if(mvB&&mvB.b.kind===tool){const o=mvB.t,z=s0.size-1,L=[];L.boxes=[[o,T(o.x+z,o.z+z)],[t,T(t.x+z,t.z+z)]];return withHist(L,'Relocate '+(mvB.b.name||s0.name),()=>placeService0(t,mvB));}
+  return withHist([t,T(t.x+(s0?s0.size:1)-1,t.z+(s0?s0.size:1)-1)],s0&&s0.name,()=>placeService0(t));}
+function placeService0(t,mv){
+  const s=SERV[tool],sz=s.size;const list=[];if(mv&&(!mv.t.b||mv.t.b!==mv.b)){mvB=null;setTool('view','view');toast('That building is gone');return;}
+  if(mv&&t===mv.t){toast('Pick a different spot: that is where it already stands');Snd.play('error');return;}
+  if(s.sig&&!mv&&roots().some(r=>r.b.kind===tool)){toast(s.name+' is a signature building: a city can have only one');Snd.play('error');return;}
+  for(let dz=0;dz<sz;dz++)for(let dx=0;dx<sz;dx++){const n=T(t.x+dx,t.z+dz);if(n&&!owned(n)){landHint();return;}if(!n||n.cvo||n.icv||n.road||n.water||((n.b||n.ref!=null)&&!mvOwn(n))||n.rail||n.metro||n.runway){toast('Needs clear land');Snd.play('error');return;}list.push(n);}
   if(s.rail||s.rwy){let ok=false;for(let dz=-1;dz<=sz&&!ok;dz++)for(let dx=-1;dx<=sz;dx++){if(dx>=0&&dz>=0&&dx<sz&&dz<sz)continue;const n=T(t.x+dx,t.z+dz);if(n&&(s.rail?n.rail:n.runway||n.taxiway)){ok=true;break;}}
     if(!ok){toast(s.rail?'A cargo train terminal must touch a railway track':'A cargo airport must touch a runway or taxiway');Snd.play('error');return;}}
   // water's-edge structures (sewage outlet, water intake) may stand on land the player dug down (or built up) by the water: the lot is
@@ -9745,11 +9753,14 @@ function placeService0(t){
     let v=0;for(const c of cs)v+=Math.abs(HU[c]||0);earth=FREE()?0:Math.ceil(v*LS_RATE);}}
   // check the coast before paying, so a refused spot costs nothing
   if((s.sea||s.wside)&&wFace(s,t,sz)==null){toast(s.name+(s.sea?' must be built on the coast, right next to the sea':' must be built at the water\'s edge: a river, lake or the sea'));Snd.play('error');return;}
-  if(!spend(s.cost+earth))return;
-  const b={kind:tool,size:sz,name:s.name,rot:(s.sea||s.wside)?wFace(s,t,sz):autoRot(t,sz),floors:1};
-  if(s.cat==='tr'){b.layout=autoLayout(tool);}
+  if(!spend((mv?mvCost(mv.b):s.cost)+earth))return;
+  const rot=(s.sea||s.wside)?wFace(s,t,sz):autoRot(t,sz);
+  // a moved building keeps its name, level, budget, options, colour, layout, sign and vehicles; it faces the street at its new lot
+  // and is rebuilt there (closed until done). Day-to-day state that belongs to the old site (fire, flood, cleanup) stays behind
+  let b;if(mv){b=JSON.parse(JSON.stringify(mv.b));b.rot=rot;for(const k of['uc','fl','fire','burn','ruin','clean','abandon','dmg'])delete b[k];removeBuilding(mv.t);mvB=null;}
+  else{b={kind:tool,size:sz,name:s.name,rot,floors:1};if(s.cat==='tr'){b.layout=autoLayout(tool);}}
   list.forEach(n=>n.zone=null);
-  placeBuilding(t,b);Snd.play('build');toast(s.name+' built'+(earth?' · its lot was filled to street level ('+fmt(earth)+' of earthwork)':'')+(s.cat==='tr'?' · tap it to design the layout':''));{const k=tool,isP=!!UPW[k]||k==='battery'||k==='transformer',isW=!!(UWA[k]||USE[k]);if(isP||isW){let ok=false;for(let dz=-1;dz<=sz;dz++)for(let dx=-1;dx<=sz;dx++){const m=T(t.x+dx,t.z+dz);if(m&&(m.road||(isP&&m.pl)||(isW&&m.wp)))ok=true;}if(!ok)setTimeout(()=>toast(s.name+' is not connected: it must touch a street, or be linked to one with a '+(isP?'power line':'water pipe')+' (Utilities)',6500),700);}}
+  placeBuilding(t,b);if(mv){Snd.play('build');toast((b.name||s.name)+' is moving here'+(FREE()?'':' · '+fmt(mvCost(b)))+' · it is closed until the new building is finished'+(earth?' · lot filled to street level ('+fmt(earth)+')':''),5500);setTool('view','view');}else{Snd.play('build');toast(s.name+' built'+(earth?' · its lot was filled to street level ('+fmt(earth)+' of earthwork)':'')+(s.cat==='tr'?' · tap it to design the layout':''));}{const k=tool,isP=!!UPW[k]||k==='battery'||k==='transformer',isW=!!(UWA[k]||USE[k]);if(isP||isW){let ok=false;for(let dz=-1;dz<=sz;dz++)for(let dx=-1;dx<=sz;dx++){const m=T(t.x+dx,t.z+dz);if(m&&(m.road||(isP&&m.pl)||(isW&&m.wp)))ok=true;}if(!ok)setTimeout(()=>toast(s.name+' is not connected: it must touch a street, or be linked to one with a '+(isP?'power line':'water pipe')+' (Utilities)',6500),700);}}
   if(ROADCOV[s.cov]&&!svcAccess(t).length)setTimeout(()=>toast(s.name+' has no street: its staff and vehicles need a street at the lot or within two tiles of it, or it serves nobody',6500),700);
   if(tool==='waterintake'&&intakeDirt(t)>.15)setTimeout(()=>toast('Warning: this intake draws water dirtied by a sewage outlet upstream. People it supplies will get ill: move it upstream or move the outlet downstream.',6000),900);updateHUD();
 }
@@ -9821,10 +9832,13 @@ function demolish0(list,mode,whole){
 // sites, curved roads never came back, and building, zoning or road changes could not be undone at all.)
 const histBtn=()=>{const b=document.getElementById('bUndo');if(b)b.disabled=!HIST.length;};
 const curvesJSON=()=>JSON.stringify(G.curves?Object.fromEntries(Object.entries(G.curves).map(([k,c])=>[k,{rt:c.rt,sw:c.sw,bk:c.bk,x6:c.x6||undefined,el:c.el||0,P:c.P,core:c.core,cover:c.cover,A:c.A,B:c.B}])):{});
-function histBegin(list,label){if(hDepth++>0||!G)return;let x0=N,x1=-1,z0=N,z1=-1;
-  for(const t of list||[])if(t){x0=Math.min(x0,t.x);x1=Math.max(x1,t.x);z0=Math.min(z0,t.z);z1=Math.max(z1,t.z);}
-  if(x1<0){hCur=null;return;}const M=8,idx=new Set();x0=Math.max(0,x0-M);z0=Math.max(0,z0-M);x1=Math.min(N-1,x1+M);z1=Math.min(N-1,z1+M);
-  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)idx.add(z*N+x);
+function histBegin(list,label){if(hDepth++>0||!G)return;const M=8,idx=new Set();
+  // a relocation passes its old and new lots as separate areas (list.boxes), so only those two are saved, not the land between them
+  for(const L of(list&&list.boxes)||[list]){let x0=N,x1=-1,z0=N,z1=-1;
+    for(const t of L||[])if(t){x0=Math.min(x0,t.x);x1=Math.max(x1,t.x);z0=Math.min(z0,t.z);z1=Math.max(z1,t.z);}
+    if(x1<0)continue;x0=Math.max(0,x0-M);z0=Math.max(0,z0-M);x1=Math.min(N-1,x1+M);z1=Math.min(N-1,z1+M);
+    for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)idx.add(z*N+x);}
+  if(!idx.size){hCur=null;return;}
   // curved roads touching the area: all their tiles too
   if(G.curves)for(const id in G.curves){const c=G.curves[id],ks=[...c.core,...c.cover,c.A,c.B];if(ks.some(k=>idx.has(k)))ks.forEach(k=>idx.add(k));}
   const T0=new Map();for(const k of idx)T0.set(k,JSON.stringify(tEnc(G.tiles[k])));hCur={T0,C0:curvesJSON(),money:G.money,label:label||''};}
@@ -9995,7 +10009,8 @@ function renderSheet(){
     <div class="chips"><small style="color:var(--mute);align-self:center">Board</small>${SIGNBG.map((c,i)=>`<button class="swatch ${sg.bg===i?'on':''}" data-sbg="${i}" style="background:${c}" aria-label="board colour ${i+1}"></button>`).join('')}</div>
     <div class="chips"><small style="color:var(--mute);align-self:center">Text</small>${SIGNFG.map((c,i)=>`<button class="swatch ${sg.fg===i?'on':''}" data-sfg="${i}" style="background:${c}" aria-label="text colour ${i+1}"></button>`).join('')}</div>`:''}`;}
   if(b.zone||(!PARKS[b.kind]&&!['solar','wind','water','watertreat','power'].includes(b.kind)))h+=`<label>${b.zone?'Colour':'Accent colour'}</label><div class="chips">${COLORS.map(c=>`<button class="swatch ${b.color===c?'on':''}" data-col="${c}" style="background:${c}" aria-label="colour ${c}"></button>`).join('')}</div>`;
-  h+=`<label>Orientation</label><div class="chips"><button id="eRot">Rotate 90°</button>${isZ&&b.level<3?`<button id="eUp">Upgrade level (${fmt(1500*b.level)})</button>`:''}</div><p><button id="eDel" style="width:100%;background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700">Demolish building</button></p>`;
+  const mvOk=!b.zone&&SERV[b.kind]&&b.kind!=='hydro'&&!b.dam;
+  h+=`<label>Orientation</label><div class="chips"><button id="eRot">Rotate 90°</button>${mvOk?`<button id="eMv" title="Build it again on another lot and carry its equipment over: ${FREE()?'free':fmt(mvCost(b))}, closed while the new one is built">Relocate${FREE()?'':' ('+fmt(mvCost(b))+')'}</button>`:''}${isZ&&b.level<3?`<button id="eUp">Upgrade level (${fmt(1500*b.level)})</button>`:''}</div><p><button id="eDel" style="width:100%;background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700">Demolish building</button></p>`;
   sheet.innerHTML=h;
   $('eClose').onclick=()=>sheet.classList.remove('open');
   $('eName').oninput=e=>{b.name=e.target.value;};
@@ -10017,6 +10032,9 @@ function renderSheet(){
   if($('eFund')){$('eFund').oninput=e=>{b.fund=+e.target.value;$('eFundV').textContent=b.fund+'%';dirty=true;};$('eFund').onchange=()=>{renderSheet();updateHUD();};}
   sheet.querySelectorAll('[data-col]').forEach(x=>x.onclick=()=>{b.color=x.dataset.col;rebuild(t);renderSheet();});
   $('eRot').onclick=()=>{b.rot=((b.rot||0)+Math.PI/2)%(Math.PI*2);rebuild(t);};
+  // Relocate: pick a new lot the normal way (same rules as building it: clear owned land, street access, water's edge, rail...)
+  if($('eMv'))$('eMv').onclick=()=>{sheet.classList.remove('open');selT=null;setTool('build',b.kind);mvB={t,b};
+    toast('Pick the new spot for '+(b.name||s.name)+' · the old lot is cleared when it moves · Esc to cancel',5000);};
   sheet.querySelectorAll('[data-trd]').forEach(x=>x.onclick=()=>{b.trade=x.dataset.trd;renderSheet();});
   if($('eBuyV'))$('eBuyV').onclick=()=>{const F=FLEET[b.kind];if((b.fleet||0)+(b.ford||0)>=fleetMax(b)||fleetNeed(b))return;if(!spend(F.cost))return;
     if(SHIPK.has(b.kind)){(G.shipOrd||(G.shipOrd=[])).push({k:b.kind==='port'?'cargo':'ferry',home:key(t),p:0});b.ford=(b.ford||0)+1;Snd.play('build');toast(`${F.v[0].toUpperCase()+F.v.slice(1)} ordered: the shipyard is building it (${G.shipOrd.length} in the queue)`);renderSheet();updateHUD();return;}b.fleet=(b.fleet||0)+1;dirty=true;netT=0;Snd.play('cash');toast(`${F.v[0].toUpperCase()+F.v.slice(1)} bought · ${b.fleet} in service`);renderSheet();updateHUD();};
@@ -10586,7 +10604,7 @@ function openBuild(){
   bmenu.classList.add('open');{const n=bmenu.querySelector('.bcards');n.scrollTop=keepY;const t=bmenu.querySelector('.btabs');t.scrollLeft=keepT[0];t.scrollTop=keepT[1];}
   $('bClose').onclick=()=>bmenu.classList.remove('open');
   bmenu.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{bTab=b.dataset.tab;openBuild();bmenu.querySelector('.bcards').scrollTop=0;});
-  bmenu.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{if(b.dataset.dp){dpBuy(b.dataset.b);return;}clearPreview();tool=b.dataset.b;cat='build';bmenu.classList.remove('open');renderCats();});
+  bmenu.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{if(b.dataset.dp){dpBuy(b.dataset.b);return;}clearPreview();mvB=null;tool=b.dataset.b;cat='build';bmenu.classList.remove('open');renderCats();});
 }
 const COVN={welfare:'Welfare',shelter:'Shelter',trade:'Port & shipyard',landmark:'Landmarks',power:'Power',water:'Water',police:'Police',fire:'Fire',edu:'Education',health:'Health',death:'Deathcare',garb:'Garbage',sewer:'Sewage',post:'Post',roadm:'Road upkeep',drain:'Flood drainage',net:'Telecom',jail:'Prison',park:'Parks',transit:'Transit'};
 /* city policies (Budget panel): each has a monthly cost per 1,000 citizens and a real effect */
@@ -11522,7 +11540,7 @@ document.addEventListener('click',e=>{if(e.target.closest('button'))Snd.play('cl
 const keys=new Set();
 function typing(e){const t=e.target;return t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA');}
 function exitBuild(){if(cat==='land'){exitLand();return;}const was=tool;cat='view';tool='view';clearPreview();bmenu.classList.remove('open');renderCats();if(was&&was!=='view')toast('Building mode off');}
-function setTool(c,t){if(t!==tool){clearPreview();ghostManual=false;ghostRot=0;}cat=c;tool=t;bmenu.classList.remove('open');renderCats();}
+function setTool(c,t){if(t!==tool){clearPreview();ghostManual=false;ghostRot=0;}if(mvB&&t!==mvB.b.kind)mvB=null;cat=c;tool=t;bmenu.classList.remove('open');renderCats();}
 /* remappable keys (Settings → Game → Controls): each action has a default key; a rebound key is translated to the default before handling */
 const KACT=[['w','Camera forward'],['s','Camera back'],['a','Camera left'],['d','Camera right'],['q','Rotate left'],['e','Rotate right'],['r','Tilt up'],['f','Tilt down'],['=','Zoom in'],['-','Zoom out'],[' ','Pause / resume'],['b','Build menu'],['x','Bulldoze'],['m','Map overlays'],['l','Buy land'],['u','Underground view'],['v','Select / view']];
 let KMAP=(()=>{try{return JSON.parse(localStorage.getItem('metrob_keys')||'{}');}catch(e){return {};}})(),kCapture=null;
